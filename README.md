@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#usage">Usage</a> ·
+  <a href="#from-a-terminal">Shell recipes</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
@@ -28,6 +29,8 @@
 </picture>
 
 ## Why cli-funnel
+
+You already pay for Claude Code, Codex, Cursor or Antigravity. cli-funnel lets your scripts, apps and other agents use that subscription the way they would use an API: pipe a diff in and get a commit message out, ask for JSON and read it with `jq`, or point an OpenAI SDK at `localhost`. There is no API key to buy and no second bill.
 
 Each of these CLIs runs headless, but every one has its own flags, its own event format, its own login command and its own way of listing models. If you want your app to work with all of them, you write four integrations and rewrite parts every time a CLI ships. cli-funnel is that work, done once and kept in one folder per CLI.
 
@@ -44,6 +47,10 @@ The same call also reaches the Anthropic, OpenAI and Gemini APIs with a key, a l
 **Sign in and update from your own UI.** Sign-in, sign-out and update pass through to each CLI. Your UI shows the sign-in link and a one-click update button. The CLI does the real work.
 
 **Approve actions.** Supervised runs give you an approve step, where the CLI supports one.
+
+**Script it from the shell.** `cli-funnel run` reads the prompt from stdin, prints only the answer with `--quiet`, and prints JSON that matches a schema with `--schema`, so it fits in pipes, git hooks and cron jobs.
+
+**Call one agent from another.** `cli-funnel mcp` is an MCP server, so Claude Code can ask Codex for a second opinion, or Codex can ask Claude.
 
 **Serve it to any language.** `cli-funnel serve` is an OpenAI-compatible server. Point any OpenAI SDK at it.
 
@@ -107,6 +114,86 @@ Apps started from the macOS Dock or a Linux desktop launcher get a minimal PATH.
 
 ## Usage
 
+### From a terminal
+
+```bash
+npx cli-funnel run claude claude-sonnet-5 "Explain this repo" --access accept-edits
+```
+
+The answer streams to stdout. The session id goes to stderr, so pass it to `--session` to continue the conversation. The CLIs keep their own sessions. For API providers and model servers, cli-funnel stores the history in `~/.local/state/cli-funnel/sessions`.
+
+`--access none` makes a run text in, text out: no tools, no file edits, and on Claude Code a much smaller prompt. The recipes below use it because they only need an answer.
+
+**Write a commit message from the staged diff.** With no prompt after the model, `run` reads the prompt from stdin, so put the instruction in `--system`:
+
+```bash
+git diff --staged | npx cli-funnel run claude claude-haiku-5-5 --access none --quiet \
+  --system "Write a one-line commit message for this diff. Reply with the message only."
+```
+
+```text
+Add timeout parameter to fetch() to prevent indefinite hangs
+```
+
+**Get JSON a script can read.** `--schema` takes a JSON Schema file and prints only the answer that matches it:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "verdict": { "type": "string", "enum": ["ok", "bug"] },
+    "reason": { "type": "string" }
+  },
+  "required": ["verdict", "reason"],
+  "additionalProperties": false
+}
+```
+
+```bash
+git diff --staged | npx cli-funnel run codex gpt-6-luna --access none \
+  --system "Review this diff." --schema review.json
+```
+
+```json
+{"verdict":"bug","reason":"The new slice starts one element earlier, so `last_items(items, n)` returns up to `n + 1` items instead of the last `n`. For example, `last_items([1, 2, 3], 2)` now returns `[1, 2, 3]`."}
+```
+
+Pipe it to `jq -r .verdict` to fail a git hook or a CI step on `bug`.
+
+**Ask two CLIs the same question.** Only the provider and the model change:
+
+```bash
+for m in "claude claude-haiku-5-5" "codex gpt-6-luna"; do
+  npx cli-funnel run $m --access none --quiet "Name one risk of storing dates as strings. One sentence."
+done
+```
+
+**Describe an image.** `--image` attaches a PNG, JPEG, WebP or GIF, and you can repeat it:
+
+```bash
+npx cli-funnel run claude claude-haiku-5-5 --access none --image screenshot.png "Write alt text for this image."
+```
+
+The other commands list models, and pass sign-in and updates through to each CLI:
+
+```bash
+npx cli-funnel models codex
+npx cli-funnel login codex
+npx cli-funnel update claude
+```
+
+`npx cli-funnel help` lists every flag, including `--effort`, `--max-tokens`, `--timeout` and `--json`.
+
+### From another agent
+
+Add the MCP server to Claude Code, and it can call Codex, Cursor Agent, Antigravity or a local model as a tool:
+
+```bash
+claude mcp add cli-funnel -- npx cli-funnel mcp
+```
+
+Runs from MCP default to access `none`, and `--max-access` sets the highest level a run may ask for. [MCP server](docs/mcp.md) has the setup for Codex and Cursor.
+
 ### From code
 
 ```ts
@@ -129,17 +216,6 @@ result.usage;  // { inputTokens, outputTokens, ... }
 ```
 
 [Quickstart](docs/quickstart.md) covers streaming, picking a model and approving actions.
-
-### From a terminal
-
-```bash
-npx cli-funnel models codex
-npx cli-funnel run claude claude-sonnet-5 "Explain this repo" --access accept-edits
-npx cli-funnel login codex
-npx cli-funnel update claude
-```
-
-`run` takes `--system`, `--max-tokens` and `--session <id>`. It prints the session id on stderr. Pass that id to `--session` to continue the conversation. The CLIs keep their own sessions. For API providers and model servers, cli-funnel stores the history in `~/.local/state/cli-funnel/sessions`.
 
 ### From any language
 
