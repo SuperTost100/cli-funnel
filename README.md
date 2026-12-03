@@ -5,8 +5,8 @@
 <h1 align="center">cli-funnel</h1>
 
 <p align="center">
-  Run Claude Code, Codex, Cursor Agent and Antigravity from your code, your shell or any OpenAI SDK.<br>
-  Every run uses the subscription the CLI is already signed in to.
+  Run Claude Code, Codex, Cursor Agent and Antigravity from code, the shell or any OpenAI SDK.<br>
+  Runs use the CLI's own subscription unless you give it an API key.
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ git diff --staged | npx cli-funnel run claude claude-haiku-5-5 --access none --q
 Add timeout parameter to fetch() to prevent indefinite hangs
 ```
 
-Add `--schema review.json` and the run prints only JSON that matches the schema, ready for `jq` in a git hook or a CI step. [Shell recipes](docs/cli.md) has that example in full, the same prompt on two CLIs, images, sessions and every flag.
+Add `--schema review.json` to ask for JSON in that shape and print only the answer, ready for `jq` in a git hook or a CI step. Claude Code and Codex enforce the schema, but Cursor Agent and Antigravity over ACP only ask for it in the prompt, so check the fields before a script acts on them. [Shell recipes](docs/cli.md) has that example in full, the same prompt on two CLIs, images, sessions and every flag.
 
 ## Use it from code
 
@@ -97,7 +97,7 @@ client.chat.completions.create(
 
 **Keep one integration for four CLIs.** Each CLI has its own flags, event format, login command and model list. cli-funnel returns one event stream and one result shape for all of them, and keeps each CLI's details in one folder.
 
-**Pay with the subscription you have.** It starts the real binary, so runs count against the CLI's own login. cli-funnel has no account, no telemetry and no server of its own.
+**Pay with the subscription you have.** It starts the real binary, so runs count against the CLI's own login. An API key in the environment, such as `ANTHROPIC_API_KEY`, or in `apiKey` takes precedence and bills that API account. cli-funnel has no account, no telemetry and no server of its own.
 
 **Mix in API keys and local models.** The same call reaches the Anthropic, OpenAI and Gemini APIs with a key, Ollama, and any OpenAI-compatible server such as LM Studio.
 

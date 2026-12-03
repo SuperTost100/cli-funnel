@@ -24,23 +24,23 @@ The CLIs do not all support the same things, and cli-funnel does not pretend the
 
 ## What each CLI can do
 
-| Feature                          | Claude Code | Codex | Cursor Agent  | Antigravity      |
-| -------------------------------- | ----------- | ----- | ------------- | ---------------- |
-| No tools (`none`)                | yes         | yes   | yes           | yes              |
-| Supervised (approve each action) | yes         | yes   | no            | no               |
-| Accept edits                     | yes         | yes   | no            | yes              |
-| Auto                             | yes         | yes   | yes           | no               |
-| Full access                      | yes         | yes   | yes           | yes              |
-| Reasoning effort                 | yes         | yes   | yes           | yes              |
-| Fast mode                        | no          | yes   | yes           | no               |
-| Live model list                  | no, bundled | yes   | yes           | yes              |
-| Resume a conversation            | yes         | yes   | yes           | yes              |
-| System prompt                    | yes         | yes   | in the prompt | yes (session)    |
-| Image input                      | yes         | yes   | no            | yes              |
-| JSON schema output               | yes         | yes   | in the prompt | in the prompt    |
-| Sign-in from your UI             | link        | link  | link          | terminal handoff |
+| Feature                          | Claude Code | Codex | Cursor Agent  | Antigravity                        |
+| -------------------------------- | ----------- | ----- | ------------- | ---------------------------------- |
+| No tools (`none`)                | yes         | yes   | yes           | yes                                |
+| Supervised (approve each action) | yes         | yes   | no            | no                                 |
+| Accept edits                     | yes         | yes   | no            | yes                                |
+| Auto                             | yes         | yes   | yes           | no                                 |
+| Full access                      | yes         | yes   | yes           | yes                                |
+| Reasoning effort                 | yes         | yes   | yes           | yes                                |
+| Fast mode                        | no          | yes   | yes           | no                                 |
+| Live model list                  | no, bundled | yes   | yes           | yes                                |
+| Resume a conversation            | yes         | yes   | yes           | yes                                |
+| System prompt                    | yes         | yes   | in the prompt | yes (session)                      |
+| Image input                      | yes         | yes   | no            | over ACP only                      |
+| JSON schema output               | yes         | yes   | in the prompt | prompt on ACP, enforced on `print` |
+| Sign-in from your UI             | link        | link  | link          | terminal handoff                   |
 
-Every "no" in this table is a limit of the CLI, not of cli-funnel. cli-funnel does not fake a feature. When a CLI cannot enforce something headlessly, the option is not offered. [Access levels](access-levels.md) explains each gap.
+Every "no" in this table is a limit of the CLI, not of cli-funnel. cli-funnel does not fake a feature. When a CLI cannot enforce something headlessly, the option is not offered. [Access levels](access-levels.md) explains each gap. Two exceptions apply to the access rows. A project folder's own settings can allow commands without asking at `supervised`, see [When the folder carries its own settings](access-levels.md#when-the-folder-carries-its-own-settings). At `none`, the tools of the `mcpServers` you pass stay on and run without asking, see [Only your tools, at `none`](run-options.md#only-your-tools-at-none).
 
 Claude Code is the only CLI with a selectable context window. Models that run at 200k by default, such as `claude-opus-4-6`, offer a 1M variant, and the picker shows the choice for them. Newer Claude models already run at 1M.
 
@@ -50,7 +50,7 @@ Use the library in a Node, Bun or Electron process. Or run `cli-funnel serve` an
 
 ## Known limits
 
-Runs inherit the user's own CLI setup. Claude Code loads the user's CLAUDE.md, hooks and skills, so a one-line prompt can cost about 20k input tokens. Access `none` skips all of that on Claude Code and cuts most of it on Codex. On Cursor Agent and Antigravity it blocks every tool but saves no tokens. Cursor Agent follows the user's Cursor approval settings, and cli-funnel always passes an explicit approval flag so those settings cannot silently widen access.
+Runs inherit the user's own CLI setup. Claude Code loads the user's CLAUDE.md, hooks and skills, so a one-line prompt can cost about 20k input tokens. Access `none` skips all of that on Claude Code and cuts most of it on Codex. On Cursor Agent and Antigravity it blocks every built-in tool but saves no tokens. The tools of the `mcpServers` you pass are the exception on every CLI that runs them at `none`. Cursor Agent follows the user's Cursor approval settings, and cli-funnel always passes an explicit approval flag so those settings cannot silently widen access.
 
 Fast mode on Claude Code is off because the CLI does not enable it headlessly. Claude Fable 5.1 needs usage credits on a Pro plan.
 

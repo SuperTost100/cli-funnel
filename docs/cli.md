@@ -21,7 +21,7 @@ Add timeout parameter to fetch() to prevent indefinite hangs
 
 ## Get JSON a script can read
 
-`--schema` takes a JSON Schema file and prints only the answer that matches it. Save this as `review.json`:
+`--schema` takes a JSON Schema file, asks for an answer in that shape and prints only the answer. Claude Code, Codex and Antigravity on `print` have the vendor enforce the schema. Cursor Agent and Antigravity over ACP only ask for it in the prompt, and cli-funnel does not validate the answer, so check the fields before you act on them. Save this as `review.json`:
 
 ```json
 {
@@ -44,7 +44,7 @@ git diff --staged | npx cli-funnel run codex gpt-6-luna --access none \
 {"verdict":"bug","reason":"The new slice starts one element earlier, so `last_items(items, n)` returns up to `n + 1` items instead of the last `n`. For example, `last_items([1, 2, 3], 2)` now returns `[1, 2, 3]`."}
 ```
 
-Add `| jq -r .verdict` to get `bug` or `ok`, for example to stop a pre-commit hook. When the CLI returns no answer that matches, `run` exits with 1 and says why on stderr. `--json` prints the whole result object instead, with usage and the session id.
+Add `| jq -r .verdict` to get `bug` or `ok`, for example to stop a pre-commit hook. When the CLI returns no JSON answer, `run` exits with 1 and says why on stderr. A pipeline returns the exit status of `jq`, so run `set -o pipefail` first in a hook, or the failed run looks like a success. `--json` prints the whole result object instead, with usage and the session id.
 
 ## Ask two CLIs the same question
 
