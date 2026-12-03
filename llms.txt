@@ -6,7 +6,8 @@
 
 - [Quickstart](docs/quickstart.md): install, run, stream, approvals
 - [Integrating with an AI assistant](docs/ai-integration.md): ordered steps with a check for each
-- [Concepts](docs/concepts.md): what cli-funnel does and the terms the other docs use
+- [Shell recipes](docs/cli.md): pipe a prompt in, JSON answers for scripts, two CLIs side by side, images, sessions, other commands, environment variables
+- [Concepts](docs/concepts.md): what cli-funnel does, the terms the other docs use, what each CLI can do, known limits
 - [Selection](docs/selection.md): the settings object, model lists, validation
 - [Access levels](docs/access-levels.md): what each CLI can enforce
 - [Run options](docs/run-options.md): system prompt, images, JSON schema answers, output limit, access `none`, `verbose` for every provider's raw output, and which providers forward subagent tool calls and text
