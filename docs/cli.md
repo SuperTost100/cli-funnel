@@ -44,7 +44,16 @@ git diff --staged | npx cli-funnel run codex gpt-6-luna --access none \
 {"verdict":"bug","reason":"The new slice starts one element earlier, so `last_items(items, n)` returns up to `n + 1` items instead of the last `n`. For example, `last_items([1, 2, 3], 2)` now returns `[1, 2, 3]`."}
 ```
 
-Add `| jq -r .verdict` to get `bug` or `ok`, for example to stop a pre-commit hook. When the CLI returns no JSON answer, `run` exits with 1 and says why on stderr. A pipeline returns the exit status of `jq`, so run `set -o pipefail` first in a hook, or the failed run looks like a success. `--json` prints the whole result object instead, with usage and the session id.
+Add `| jq -r .verdict` to print `bug` or `ok`. To stop a pre-commit hook on anything but `ok`, end the pipeline with `jq -e` instead, which exits with 1 when the expression is false. When the CLI returns no JSON answer, `run` exits with 1 and says why on stderr, and `set -o pipefail` makes that failure stop the hook too, because a pipeline otherwise returns only the status of its last command. Write the hook in Bash, which has `pipefail`:
+
+```bash
+#!/usr/bin/env bash
+set -o pipefail
+git diff --staged | npx cli-funnel run codex gpt-6-luna --access none --quiet \
+  --system "Review this diff." --schema review.json | jq -e '.verdict == "ok"' > /dev/null
+```
+
+`--json` prints the whole result object instead, with usage and the session id.
 
 ## Ask two CLIs the same question
 
