@@ -47,6 +47,12 @@ describe("cwd guard", () => {
     expect(createCwdGuard([parse(dir).root])(dir)).toBe(dir);
   });
 
+  it.runIf(process.platform === "win32")("matches a Windows drive letter in either case", () => {
+    const lower = (p: string) => p.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+    expect(createCwdGuard([lower(root)])(inner)).toBe(inner);
+    expect(createCwdGuard([root])(lower(inner))).toBeDefined();
+  });
+
   it("returns the canonical path, or undefined when the folder is refused", () => {
     const guard = createCwdGuard([root]);
     expect(guard(dir)).toBe(inner);

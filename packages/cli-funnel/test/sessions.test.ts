@@ -821,6 +821,53 @@ describe("the session pool", () => {
     expect(pool.list()).toHaveLength(1);
     made[0]!.finish.open();
     expect((await a).at(-1)).toMatchObject({ type: "done" });
+    // No session id reaches the first process any more, so it closes when its turn ends instead of waiting idle.
+    expect(made[0]!.closed).toBe(true);
+    expect(made[1]!.closed).toBe(false);
     pool.closeAll();
+  });
+
+  it("stops every running turn of a session when it is closed, also one that a later turn displaced", async () => {
+    let made = 0;
+    const closed: boolean[] = [];
+    const provider = {
+      id: "claude",
+      run: async function* () {},
+      openSession: async () => {
+        const i = made++;
+        closed[i] = false;
+        let finish!: () => void;
+        const finished = new Promise<void>((r) => (finish = r));
+        return {
+          sessionId: "shared",
+          get alive() {
+            return !closed[i];
+          },
+          async *turn(): AsyncGenerator<FunnelEvent> {
+            yield { type: "session", sessionId: "shared" };
+            await finished;
+            yield { type: "error", code: "cli-failed", message: "closed" };
+          },
+          close() {
+            closed[i] = true;
+            finish();
+          },
+        };
+      },
+    } as unknown as Provider;
+    const pool = new SessionPool();
+    const drain = async (it: AsyncIterable<FunnelEvent>) => {
+      for await (const _ of it);
+    };
+    const a = drain(pool.run(provider, claude("a", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(made).toBe(1));
+    const b = drain(pool.run(provider, claude("b")));
+    await vi.waitFor(() => expect(made).toBe(2));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pool.list()).toMatchObject([{ sessionId: "shared", busy: true }]);
+    expect(pool.close("shared")).toBe(true);
+    expect(closed).toEqual([true, true]);
+    await Promise.all([a, b]);
+    expect(pool.close("shared")).toBe(false);
   });
 });

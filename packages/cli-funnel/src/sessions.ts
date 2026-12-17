@@ -148,7 +148,8 @@ export class SessionPool {
       entry.lastUsed = Date.now();
       // An aborted turn is not dropped here. The live session decides: Claude Code stops its process, Codex keeps its
       // app-server when `turn/interrupt` ended the turn cleanly.
-      if (!terminal || !entry.live.alive) this.drop(entry);
+      // A process no session id reaches, because another turn reported its session later (see `register`), closes too.
+      if (!terminal || !entry.live.alive || !entry.key) this.drop(entry);
       else this.idle(entry);
     }
   }
@@ -181,12 +182,15 @@ export class SessionPool {
     );
   }
 
-  /** Stops the process of one session. A running turn ends as cancelled. Returns false when there was none. */
+  /**
+   * Stops the processes of one session: the one its id finds, and any turn still running that a later turn displaced
+   * (see `register`). A running turn ends as cancelled. Returns false when there was none.
+   */
   close(sessionId: string, provider?: ProviderId): boolean {
     const entry = this.find(sessionId, provider);
-    if (!entry) return false;
-    this.drop(entry);
-    return true;
+    const displaced = [...this.entries].filter((e) => !e.key && e.busy && e.live.sessionId === sessionId && (!provider || e.provider === provider));
+    for (const e of entry ? [entry, ...displaced] : displaced) this.drop(e);
+    return Boolean(entry) || displaced.length > 0;
   }
 
   /** Stops every live process. Later turns start new ones. */
@@ -205,8 +209,8 @@ export class SessionPool {
     if (entry.key) this.byKey.delete(entry.key);
     const other = this.byKey.get(key);
     // Two turns that resumed the same session in new processes both report it. A busy one keeps its process until its
-    // turn ends: dropping it would cut that turn off halfway. It is no longer found or listed by the session id, and its
-    // process closes once it has been idle for `idleMs` or the pool needs the slot.
+    // turn ends: dropping it would cut that turn off halfway. The session id no longer finds or lists it, `close` still
+    // stops it, and its process closes when the turn ends.
     if (other && other !== entry) {
       if (other.busy) other.key = undefined;
       else this.drop(other);
