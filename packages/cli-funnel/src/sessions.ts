@@ -188,7 +188,9 @@ export class SessionPool {
    */
   close(sessionId: string, provider?: ProviderId): boolean {
     const entry = this.find(sessionId, provider);
-    const displaced = [...this.entries].filter((e) => !e.key && e.busy && e.live.sessionId === sessionId && (!provider || e.provider === provider));
+    // Without a provider, the session the id finds decides it. Session ids of different providers can collide.
+    const owner = provider ?? entry?.provider;
+    const displaced = [...this.entries].filter((e) => !e.key && e.busy && e.provider === owner && e.live.sessionId === sessionId);
     for (const e of entry ? [entry, ...displaced] : displaced) this.drop(e);
     return Boolean(entry) || displaced.length > 0;
   }
@@ -204,6 +206,8 @@ export class SessionPool {
   }
 
   private register(entry: Entry, sessionId: string): void {
+    // A closed process can still report its session while its turn drains. It must not take the session id back.
+    if (!this.entries.has(entry)) return;
     const key = keyOf(entry.provider, sessionId);
     if (entry.key === key) return;
     if (entry.key) this.byKey.delete(entry.key);

@@ -870,4 +870,58 @@ describe("the session pool", () => {
     await Promise.all([a, b]);
     expect(pool.close("shared")).toBe(false);
   });
+
+  it("does not let a closed process report its session again, nor close a turn of another provider", async () => {
+    // The codex session holds its session report back and sends it when it is closed, as Codex can. The claude one
+    // reports at once. Both run until they are closed.
+    const closed: Record<string, boolean> = {};
+    const make = (id: string, holdReport: boolean) =>
+      ({
+        id,
+        run: async function* () {},
+        openSession: async () => {
+          closed[id] = false;
+          let finish!: () => void;
+          const finished = new Promise<void>((r) => (finish = r));
+          return {
+            sessionId: "shared",
+            get alive() {
+              return !closed[id];
+            },
+            async *turn(): AsyncGenerator<FunnelEvent> {
+              if (!holdReport) yield { type: "session", sessionId: "shared" };
+              await finished;
+              if (holdReport) yield { type: "session", sessionId: "shared" };
+              yield { type: "error", code: "cli-failed", message: "closed" };
+            },
+            close() {
+              closed[id] = true;
+              finish();
+            },
+          };
+        },
+      }) as unknown as Provider;
+    const pool = new SessionPool();
+    let reportedAfterClose = false;
+    const codex = (async () => {
+      const input = claude("a", { sessionId: "shared" });
+      for await (const e of pool.run(make("codex", true), { ...input, selection: { ...input.selection, provider: "codex" } })) {
+        // The pool must not hand the session id back to a process it already closed.
+        if (e.type === "session") reportedAfterClose = !pool.close("shared", "codex");
+      }
+    })();
+    const other = (async () => {
+      for await (const _ of pool.run(make("claude", false), claude("b", { sessionId: "shared" })));
+    })();
+    await vi.waitFor(() => expect(pool.list()).toMatchObject([{ provider: "claude", busy: true }]));
+    expect(Object.keys(closed).sort()).toEqual(["claude", "codex"]);
+    // Without a provider, close stops the claude session the id finds, and leaves the codex turn alone.
+    expect(pool.close("shared")).toBe(true);
+    expect(closed).toEqual({ claude: true, codex: false });
+    await other;
+    expect(pool.close("shared", "codex")).toBe(true);
+    await codex;
+    expect(reportedAfterClose).toBe(true);
+    expect(pool.close("shared", "codex")).toBe(false);
+  });
 });
