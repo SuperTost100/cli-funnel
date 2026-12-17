@@ -31,8 +31,18 @@ jobs:
           set -o pipefail
           node scripts/check-drift.mjs | tee drift.txt
         continue-on-error: true
-      - name: Open an issue when a flag disappeared
+      # One open issue collects the reports: a later night comments on it instead of opening another one.
+      - name: Report the drift on an issue
         if: steps.drift.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh issue create --title "CLI drift detected $(date -u +%F)" --body-file drift.txt
+        run: |
+          # Only an issue this workflow opened, by its exact title prefix, so an unrelated issue never takes the report.
+          open=$(gh issue list --state open --author "app/github-actions" --search "CLI drift detected in:title" --json number,title \
+            --jq '[.[] | select(.title | startswith("CLI drift detected "))][0].number // empty')
+          if [ -n "$open" ]; then
+            { echo "Still drifting on $(date -u +%F):"; echo; cat drift.txt; } > comment.txt
+            gh issue comment "$open" --body-file comment.txt
+          else
+            gh issue create --title "CLI drift detected $(date -u +%F)" --body-file drift.txt
+          fi
