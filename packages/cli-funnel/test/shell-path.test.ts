@@ -40,3 +40,19 @@ describe.skipIf(process.platform === "win32")("login shell PATH", () => {
     expect(loginShellPath(true)).toEqual([]);
   });
 });
+
+describe("child environment", () => {
+  it("leaves the server token out, so an agent that runs `env` cannot reuse it", () => {
+    const old = process.env.CLI_FUNNEL_TOKEN;
+    process.env.CLI_FUNNEL_TOKEN = "s3cret";
+    try {
+      const env = childEnv({ EXTRA: "1" });
+      expect(env).not.toHaveProperty("CLI_FUNNEL_TOKEN");
+      expect(env.EXTRA).toBe("1");
+      expect(env.PATH).toBeTruthy();
+    } finally {
+      if (old === undefined) delete process.env.CLI_FUNNEL_TOKEN;
+      else process.env.CLI_FUNNEL_TOKEN = old;
+    }
+  });
+});

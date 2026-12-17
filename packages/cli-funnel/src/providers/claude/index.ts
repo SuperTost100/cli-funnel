@@ -184,7 +184,7 @@ export function buildArgs(input: RunInput, systemFile?: string, schemaOnStdin = 
   }
   if (input.responseSchema && !schemaOnStdin) args.push("--json-schema", JSON.stringify(input.responseSchema.schema));
   if (usesPromptTool(input)) args.push("--permission-prompt-tool", "stdio");
-  if (input.sessionId) args.push("--resume", input.sessionId);
+  if (input.sessionId) args.push(flag("--resume", input.sessionId));
   // `none` has no tools, so no command runs and the sandbox would only be one more thing that can fail to start.
   if (input.sandbox && selection.access !== "none") args.push(flag("--settings", JSON.stringify(SANDBOX_SETTINGS)));
   args.push(...optionArgs(input, mcpFile));

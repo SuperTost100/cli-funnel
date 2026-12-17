@@ -18,8 +18,8 @@ const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("2.1.300 (Claude Code)"); process.exit(0); }
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ pid: process.pid, args }) + "\\n");
 if (process.env.FAKE_STDERR) process.stderr.write(process.env.FAKE_STDERR);
-const r = args.indexOf("--resume");
-const sid = args.includes("--fork-session") ? "fork-" + process.pid : r >= 0 ? args[r + 1] : "sess-" + process.pid;
+const r = args.find((a) => a.startsWith("--resume="));
+const sid = args.includes("--fork-session") ? "fork-" + process.pid : r ? r.slice("--resume=".length) : "sess-" + process.pid;
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 let n = 0;
 let buf = "";
@@ -216,7 +216,7 @@ describe("sessions off (default)", () => {
     const a = await f.run(claude("one"));
     const b = await f.run(claude("two", { sessionId: a.sessionId }));
     expect(spawns()).toHaveLength(2);
-    expect(spawns()[1]!.args).toContain("--resume");
+    expect(spawns()[1]!.args!.some((a) => a.startsWith("--resume="))).toBe(true);
     expect(b.text).toMatch(/^two#1@/);
     expect(f.sessions()).toEqual([]);
     await expect(f.steer(a.sessionId!, "x")).rejects.toMatchObject({ code: "unsupported" });
@@ -315,7 +315,7 @@ describe("claude live sessions", () => {
     const b = await f.run(claude("two", { sessionId: a.sessionId, system: "Be brief." }));
     expect(spawns()).toHaveLength(2);
     const second = spawns()[1]!;
-    expect(second.args).toEqual(expect.arrayContaining(["--resume", a.sessionId!]));
+    expect(second.args).toEqual(expect.arrayContaining([`--resume=${a.sessionId!}`]));
     expect(b.text).toBe(`two#1@${second.pid}`);
     expect(await waitFor(() => !alive(first))).toBe(true);
     expect(f.sessions()).toHaveLength(1);
@@ -565,7 +565,7 @@ describe("fork on live sessions", () => {
     const b = await f.run(claude("two", { sessionId: a.sessionId, ...fork }));
     expect(b.sessionId).not.toBe(a.sessionId);
     expect(spawns()).toHaveLength(2);
-    expect(spawns()[1]!.args).toEqual(expect.arrayContaining(["--resume", a.sessionId!, "--fork-session"]));
+    expect(spawns()[1]!.args).toEqual(expect.arrayContaining([`--resume=${a.sessionId!}`, "--fork-session"]));
     expect(alive(parent)).toBe(true);
     expect(f.sessions().map((s) => s.sessionId).sort()).toEqual([a.sessionId, b.sessionId].sort());
     // Each session goes on in its own process. The fork's process needs no --fork-session again.

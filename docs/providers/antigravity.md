@@ -319,7 +319,7 @@ This follows agy 1.4.12, which documents none of it. `scripts/check-drift.mjs` c
 
 On `print`:
 
-- Resume uses `--conversation <id>` with the `sessionId` from the earlier run. The whole history is replayed, so long conversations start slowly.
+- Resume uses `--conversation=<id>` with the `sessionId` from the earlier run. The whole history is replayed, so long conversations start slowly.
 - A resume of a conversation `agy` does not know does not fail in `agy`. It prints `warning: conversation "<id>" not found` on stderr and runs the prompt in a new conversation. A resume that works reports the same id in `init.conversation_id`, and a new conversation reports a different one (checked on 1.5.3). When the id differs from the requested `sessionId`, cli-funnel stops the process and ends the run with an `error` event (code `cli-failed`) that says the conversation was not found and that `agy` started a new one. It sends no `session` event for the new conversation, so the caller does not store its id. The `warning` event comes before the error.
 - Tool steps carry the input parameters. Only shell commands carry output text. The step is sent after the tool has run, not before.
 - Usage has no cost figure. It reports input, output, cached and thinking tokens. `agy --print` adds up the tokens of the whole conversation, so a resumed run reports the earlier turns too (a second turn showed `num_turns: 2`). ACP reports the tokens of the prompt alone.

@@ -14,7 +14,7 @@ Runs the real `claude` binary in print mode and reads its stream-json output. Te
 | Approvals and questions | `--permission-prompt-tool stdio` |
 | MCP servers | `--mcp-config=<file>`, a private temp file |
 | API key | `ANTHROPIC_API_KEY` in the CLI's environment |
-| Resume | `--resume <sessionId>` (same cwd as the first run) |
+| Resume | `--resume=<sessionId>` (same cwd as the first run) |
 | Working directory | The process cwd is `selection.cwd` |
 | Cancel | The abort signal sends SIGTERM |
 

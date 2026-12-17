@@ -295,10 +295,16 @@ describe("claude parser", () => {
 });
 
 describe("claude args", () => {
+  it("keeps a session id that starts with a dash in the --resume argument, so it cannot add a flag", () => {
+    const args = buildArgs({ prompt: "x", selection: sel(), sessionId: "--dangerously-skip-permissions" });
+    expect(args).toContain("--resume=--dangerously-skip-permissions");
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
   it("maps access levels and the approval channel", () => {
     const base = { prompt: "x" };
     const sup = buildArgs({ ...base, selection: sel({ access: "supervised", effort: "low" }), onApproval: () => "allow", sessionId: "abc" });
-    expect(sup).toEqual(expect.arrayContaining(["--permission-mode", "manual", "--permission-prompt-tool", "stdio", "--effort", "low", "--resume", "abc"]));
+    expect(sup).toEqual(expect.arrayContaining(["--permission-mode", "manual", "--permission-prompt-tool", "stdio", "--effort", "low", "--resume=abc"]));
     const full = buildArgs({ ...base, selection: sel({ access: "full" }), onApproval: () => "allow" });
     expect(full).toContain("bypassPermissions");
     expect(full).not.toContain("--permission-prompt-tool");

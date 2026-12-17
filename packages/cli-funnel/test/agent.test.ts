@@ -164,8 +164,14 @@ describe("run arguments and access", () => {
 
   it("passes resume and workspace, and keeps the prompt out of argv", () => {
     const args = buildArgs(input({ cwd: "/tmp/x" }, "chat-1"), "m1");
-    expect(args).toEqual(expect.arrayContaining(["--resume", "chat-1", "--workspace", "/tmp/x", "--model", "m1", "--trust"]));
+    expect(args).toEqual(expect.arrayContaining(["--resume=chat-1", "--workspace", "/tmp/x", "--model", "m1", "--trust"]));
     expect(args).not.toContain("-hi");
+  });
+
+  it("keeps a session id that starts with a dash in the --resume argument, so it cannot add a flag", () => {
+    const args = buildArgs(input({ cwd: "/tmp/x", access: "auto" }, "--force"), "m1");
+    expect(args).toContain("--resume=--force");
+    expect(args).not.toContain("--force");
   });
 
   it("does not claim approvals", () => {
