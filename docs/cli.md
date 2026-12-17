@@ -108,12 +108,12 @@ npx cli-funnel mcp             # the MCP server on stdio, see mcp.md
 
 Nothing is required. cli-funnel reads no `.env` file, so set these in the environment of the process that starts it. [`deploy/compose.env.example`](../deploy/compose.env.example) lists the two that the Docker Compose setup needs.
 
-| Variable                       | Default                    | What it does                                                                                      |
-| ------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------- |
-| `CLI_FUNNEL_TOKEN`             | none                       | Token the server requires as `Authorization: Bearer <token>`. Needed to bind past localhost.      |
-| `CLI_FUNNEL_ALLOWED_HOSTS`     | localhost and IP addresses | Extra host names the server accepts, comma-separated. `.example.com` matches subdomains.          |
-| `CLI_FUNNEL_OPENAI_COMPATIBLE` | none                       | JSON list of OpenAI-compatible servers, such as LM Studio. Each becomes `openai-compatible:<id>`. |
-| `CLI_FUNNEL_NO_SHELL_PATH`     | off                        | Set to `1` to skip reading the PATH from your login shell.                                        |
-| `CLI_FUNNEL_<BINARY>_BIN`      | found on the PATH          | Path to one CLI. `<BINARY>` is `CLAUDE`, `CODEX`, `AGENT` or `AGY`.                               |
+| Variable                       | Default                         | What it does                                                                                             |
+| ------------------------------ | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `CLI_FUNNEL_TOKEN`             | none                            | Token the server requires as `Authorization: Bearer <token>`. Needed to bind past localhost.             |
+| `CLI_FUNNEL_ALLOWED_HOSTS`     | localhost and `tailscale serve` | Extra host names or IP addresses the server accepts, comma-separated. `.example.com` matches subdomains. |
+| `CLI_FUNNEL_OPENAI_COMPATIBLE` | none                            | JSON list of OpenAI-compatible servers, such as LM Studio. Each becomes `openai-compatible:<id>`.        |
+| `CLI_FUNNEL_NO_SHELL_PATH`     | off                             | Set to `1` to skip reading the PATH from your login shell.                                               |
+| `CLI_FUNNEL_<BINARY>_BIN`      | found on the PATH               | Path to one CLI. `<BINARY>` is `CLAUDE`, `CODEX`, `AGENT` or `AGY`.                                      |
 
 Apps started from the macOS Dock or a Linux desktop launcher get a minimal PATH. cli-funnel reads the PATH from your login shell once, searches it for the CLIs and passes it to every CLI it starts, so CLIs installed through nvm, asdf, pnpm or Homebrew work from a GUI app.
