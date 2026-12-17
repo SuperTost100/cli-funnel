@@ -11,8 +11,11 @@ export function real(p: string): string | undefined {
   }
 }
 
-/** True when `p` is one of `roots` or sits below one. Both must be resolved already, see `real`. */
-export const insideRoots = (roots: string[], p: string): boolean => roots.some((r) => p === r || p.startsWith(r + sep));
+/**
+ * True when `p` is one of `roots` or sits below one. Both must be resolved already, see `real`. A filesystem root
+ * ("/", "C:\\") already ends in the separator, and adding another would refuse everything below it.
+ */
+export const insideRoots = (roots: string[], p: string): boolean => roots.some((r) => p === r || p.startsWith(r.endsWith(sep) ? r : r + sep));
 
 /** Returns the real path of a folder a run may use, or undefined when the run may not use it. */
 export type CwdGuard = (cwd: string) => string | undefined;

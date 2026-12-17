@@ -204,7 +204,13 @@ export class SessionPool {
     if (entry.key === key) return;
     if (entry.key) this.byKey.delete(entry.key);
     const other = this.byKey.get(key);
-    if (other && other !== entry) this.drop(other);
+    // Two turns that resumed the same session in new processes both report it. A busy one keeps its process until its
+    // turn ends: dropping it would cut that turn off halfway. It is no longer found or listed by the session id, and its
+    // process closes once it has been idle for `idleMs` or the pool needs the slot.
+    if (other && other !== entry) {
+      if (other.busy) other.key = undefined;
+      else this.drop(other);
+    }
     entry.key = key;
     this.byKey.set(key, entry);
   }
