@@ -6,7 +6,7 @@ The next release is 2.0.0, because a handler without a token no longer accepts a
 
 ### Changed
 
-- **Breaking: without a token, a LAN or tailnet IP address is refused as `Host`.** 1.0.0 accepted any IP literal, which kept DNS rebinding out but let anyone on the same network start runs. The shipped Next.js example sets no token and `next dev` listens on every interface, so on café Wi-Fi any other machine could send `POST /api/funnel/run` with `access: "full"` to it. Loopback, `tailscale serve` names and `allowedHosts` are still accepted, and `allowedHosts` now takes IP addresses too. `serve` is unchanged unless you reached it through an IP address, since it already needs a token to listen past loopback.
+- **Breaking: without a token, a LAN or tailnet IP address is refused as `Host`.** 1.0.0 accepted any IP literal, which kept DNS rebinding out but let a browser or a plain `curl` on any machine of the network start runs. The shipped Next.js example sets no token and `next dev` listens on every interface, so on café Wi-Fi any other machine could send `POST /api/funnel/run` with `access: "full"` to it. Those requests now get a 403. The check is still not authentication: a client that connects directly can send `Host: localhost`, so an app that other machines can reach needs a token or a bind to `127.0.0.1`. Loopback, `tailscale serve` names and `allowedHosts` are still accepted, and `allowedHosts` now takes IP addresses too. `serve` is unchanged unless you reached it through an IP address, since it already needs a token to listen past loopback.
 
 ### Fixed
 

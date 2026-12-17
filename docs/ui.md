@@ -27,7 +27,10 @@ Without a token, the handler refuses requests a website in the same browser coul
 - a `*.ts.net` name, when `tailscale serve` forwarded the request for a tailnet user. Tailscale Funnel requests from the internet are always refused, whatever their `Host`. Set `tailscale: false` to refuse tailnet requests too.
 - a name or IP address in `allowedHosts`. `".example.com"` also matches its subdomains, and `"*"` turns the check off.
 
-A LAN or tailnet IP address, such as `192.168.1.20` or `100.64.0.7`, is refused unless it is in `allowedHosts`, because anyone on that network can send it. Set a token instead when others share the network. Before 2.0.0 any IP address was accepted.
+A LAN or tailnet IP address, such as `192.168.1.20` or `100.64.0.7`, is refused unless it is in `allowedHosts`, so a browser or a plain `curl` on another machine gets a 403. Before 2.0.0 any IP address was accepted.
+
+> [!WARNING]
+> The `Host` check is not authentication. A client that connects to the port directly can send any `Host`, `localhost` included. When other machines can reach the port, set a token, or listen on `127.0.0.1` only (`next dev -H 127.0.0.1`).
 
 The `Origin`, when the browser sends one, must be loopback, in `allowedHosts`, or the same host the request went to. Anything else gets a 403. Everyone who can reach an accepted name can run agents, so set a token when others share your network or tailnet. The check reads headers a reverse proxy can rewrite. Behind any proxy other than `tailscale serve` that others can reach, set a token. `cli-funnel serve` and the playground server read `allowedHosts` from `CLI_FUNNEL_ALLOWED_HOSTS`, comma-separated.
 

@@ -30,8 +30,8 @@ export interface HandlerOptions extends RunLimits {
   /**
    * Require `Authorization: Bearer <token>` on every request. Set this whenever the server is reachable by anyone but you.
    * Without a token the handler only answers requests addressed to a loopback host, a Tailscale name or a host in
-   * `allowedHosts`, from a page on the same host. A website open in the user's browser cannot start runs, and neither can
-   * another machine on the LAN.
+   * `allowedHosts`, from a page on the same host. A website open in the user's browser cannot start runs. The check reads
+   * the Host header, which a client that connects directly can set to anything, so it does not keep other machines out.
    */
   token?: string;
   /**
@@ -142,8 +142,13 @@ export function createHandler(funnel: Funnel, options: HandlerOptions = {}) {
     throw new Error(`openai.cwd ${openai.cwd} does not exist or is outside fsRoots. Add it to fsRoots or choose another folder.`);
   }
   // A Host that is a domain name we do not know means DNS rebinding. An Origin on another host means another website.
-  // A LAN or tailnet IP address is refused too unless listed: anyone on that network can send it, so it needs a token.
-  const allowed = (options.allowedHosts ?? []).map((h) => h.toLowerCase());
+  // A LAN or tailnet IP address is refused too unless listed, so a browser on another machine gets a 403. Only a token
+  // keeps out a client that sets its own Host.
+  // An IPv6 address is written bare in the list and arrives in brackets, in the URL's own spelling.
+  const allowed = (options.allowedHosts ?? []).map((h) => {
+    const name = h.toLowerCase();
+    return name.includes(":") ? (hostnameOf(`http://${name.startsWith("[") ? name : `[${name}]`}`) ?? name) : name;
+  });
   const listed = (name: string) => allowed.some((h) => h === "*" || h === name || (h.startsWith(".") && (name.endsWith(h) || name === h.slice(1))));
   const localOnly = (req: Request): string | undefined => {
     // Tailscale sets this on every Funnel request and strips it from the rest. Funnel is the public internet.
