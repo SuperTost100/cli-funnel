@@ -873,7 +873,7 @@ describe("the session pool", () => {
 
   // A fake whose sessions each report "shared" when their `report` gate opens (or at once), then run until their
   // `finish` gate opens or they are closed. A closed one can report the session again while its turn drains.
-  const pooled = (id: string, opts: { holdReport?: boolean; reportOnClose?: boolean } = {}) => {
+  const pooled = (id: string, opts: { holdReport?: boolean; reportOnClose?: boolean; reportAgain?: boolean } = {}) => {
     const made: { report: () => void; finish: () => void; closed: boolean }[] = [];
     const provider = {
       id,
@@ -893,7 +893,7 @@ describe("the session pool", () => {
             if (opts.holdReport) await reported;
             yield { type: "session", sessionId: "shared" };
             await finished;
-            if (s.closed && opts.reportOnClose) yield { type: "session", sessionId: "shared" };
+            if ((s.closed && opts.reportOnClose) || opts.reportAgain) yield { type: "session", sessionId: "shared" };
             yield s.closed ? { type: "error", code: "cli-failed", message: "closed" } : { type: "done", text: "ok", finishReason: "stop" };
           },
           close() {
@@ -945,6 +945,25 @@ describe("the session pool", () => {
     codex.made[0]!.report();
     codex.made[0]!.finish();
     await Promise.all([a, b]);
+  });
+
+  it("does not let a displaced turn take its session id back by reporting it again", async () => {
+    const { provider, made } = pooled("claude", { reportAgain: true });
+    const pool = new SessionPool();
+    const a = drain(pool.run(provider, claude("a", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(made).toHaveLength(1));
+    await tick();
+    const b = drain(pool.run(provider, claude("b")));
+    await vi.waitFor(() => expect(made).toHaveLength(2));
+    await tick();
+    made[1]!.finish();
+    await b;
+    // The displaced first turn reports "shared" again as it ends. The idle second process keeps the session.
+    made[0]!.finish();
+    await a;
+    expect(made.map((m) => m.closed)).toEqual([true, false]);
+    expect(pool.list()).toMatchObject([{ sessionId: "shared", busy: false }]);
+    pool.closeAll();
   });
 
   it("does not let a closed process take its session id back", async () => {

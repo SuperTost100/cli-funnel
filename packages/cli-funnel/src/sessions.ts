@@ -210,9 +210,9 @@ export class SessionPool {
   }
 
   private register(entry: Entry, sessionId: string): void {
-    // A closed process can still report its session while its turn drains. It must not take the session id back.
-    if (!this.entries.has(entry)) return;
     const key = keyOf(entry.provider, sessionId);
+    // A closed or displaced process can report its session again while its turn drains. It must not take the id back.
+    if (!this.entries.has(entry) || entry.displaced === key) return;
     if (entry.key === key) return;
     if (entry.key) this.byKey.delete(entry.key);
     const other = this.byKey.get(key);
