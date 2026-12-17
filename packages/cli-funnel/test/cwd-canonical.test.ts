@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createFunnel } from "../src/funnel.js";
 import { createMcpServer } from "../src/mcp/server.js";
@@ -41,6 +41,18 @@ const dir = symlinks ? alias : inner;
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("cwd guard", () => {
+  it("allows every folder when the root is the filesystem root", () => {
+    // "/" on POSIX, "C:\\" on Windows: a root that already ends in the separator.
+    const dir = realpathSync(tmpdir());
+    expect(createCwdGuard([parse(dir).root])(dir)).toBe(dir);
+  });
+
+  it.runIf(process.platform === "win32")("matches a Windows drive letter in either case", () => {
+    const lower = (p: string) => p.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+    expect(createCwdGuard([lower(root)])(inner)).toBe(inner);
+    expect(createCwdGuard([root])(lower(inner))).toBeDefined();
+  });
+
   it("returns the canonical path, or undefined when the folder is refused", () => {
     const guard = createCwdGuard([root]);
     expect(guard(dir)).toBe(inner);

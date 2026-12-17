@@ -6,8 +6,8 @@ import { createClient } from "../src/client/index.js";
 import { createFunnel, type Funnel } from "../src/funnel.js";
 import { StderrWarnings } from "../src/providers/claude/parser.js";
 import { createHandler } from "../src/server/handler.js";
-import { fingerprint, type SessionOptions } from "../src/sessions.js";
-import type { FunnelEvent, RunInput } from "../src/types.js";
+import { fingerprint, SessionPool, type SessionOptions } from "../src/sessions.js";
+import type { FunnelEvent, Provider, RunInput } from "../src/types.js";
 import { fakeNodeCli } from "./fake-cli.js";
 
 // A fake `claude -p --input-format stream-json`: answers each user message with init and result, and keeps reading
@@ -764,5 +764,230 @@ describe("fingerprint", () => {
     const withOpts = claude("a", { providerOptions: { claude: { maxBudgetUsd: 1 } } });
     expect(fingerprint(claude("a", { providerOptions: { claude: { maxBudgetUsd: 2 } } }))).not.toBe(fingerprint(withOpts));
     expect(fingerprint(claude("a", { providerOptions: { codex: { webSearch: "live" } } }))).toBe(fingerprint(claude("a")));
+  });
+});
+
+describe("the session pool", () => {
+  it("keeps a running turn when another turn that opened its own process before either reported the session reports the same one", async () => {
+    // Each live session reports "shared" when its gate opens, then ends only when its second gate opens or it is closed.
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((r) => (open = r));
+      return { open, opened };
+    };
+    const made: { reported: ReturnType<typeof gate>; finish: ReturnType<typeof gate>; closed: boolean }[] = [];
+    const provider = {
+      id: "claude",
+      run: async function* () {},
+      openSession: async () => {
+        const s = { reported: gate(), finish: gate(), closed: false };
+        made.push(s);
+        return {
+          sessionId: "shared",
+          get alive() {
+            return !s.closed;
+          },
+          async *turn(): AsyncGenerator<FunnelEvent> {
+            await s.reported.opened;
+            yield { type: "session", sessionId: "shared" };
+            await s.finish.opened;
+            yield s.closed ? { type: "error", code: "cli-failed", message: "closed" } : { type: "done", text: "ok", finishReason: "stop" };
+          },
+          close() {
+            s.closed = true;
+            s.finish.open();
+          },
+        };
+      },
+    } as unknown as Provider;
+    const pool = new SessionPool();
+    const collect = async (it: AsyncIterable<FunnelEvent>) => {
+      const out: FunnelEvent[] = [];
+      for await (const e of it) out.push(e);
+      return out;
+    };
+    // Both turns resume "shared" and open their processes before either reports it.
+    const a = collect(pool.run(provider, claude("a", { sessionId: "shared" })));
+    const b = collect(pool.run(provider, claude("b", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(made).toHaveLength(2));
+    made[0]!.reported.open();
+    await new Promise((r) => setTimeout(r, 10));
+    made[1]!.reported.open();
+    made[1]!.finish.open();
+    expect((await b).at(-1)).toMatchObject({ type: "done" });
+    // The first turn is still running: reporting the same session must not have closed its process.
+    expect(made[0]!.closed).toBe(false);
+    // The session id now finds the second turn's process, the one that answered last.
+    expect(pool.list()).toHaveLength(1);
+    made[0]!.finish.open();
+    expect((await a).at(-1)).toMatchObject({ type: "done" });
+    // No session id reaches the first process any more, so it closes when its turn ends instead of waiting idle.
+    expect(made[0]!.closed).toBe(true);
+    expect(made[1]!.closed).toBe(false);
+    pool.closeAll();
+  });
+
+  it("stops every running turn of a session when it is closed, also one that a later turn displaced", async () => {
+    let made = 0;
+    const closed: boolean[] = [];
+    const provider = {
+      id: "claude",
+      run: async function* () {},
+      openSession: async () => {
+        const i = made++;
+        closed[i] = false;
+        let finish!: () => void;
+        const finished = new Promise<void>((r) => (finish = r));
+        return {
+          sessionId: "shared",
+          get alive() {
+            return !closed[i];
+          },
+          async *turn(): AsyncGenerator<FunnelEvent> {
+            yield { type: "session", sessionId: "shared" };
+            await finished;
+            yield { type: "error", code: "cli-failed", message: "closed" };
+          },
+          close() {
+            closed[i] = true;
+            finish();
+          },
+        };
+      },
+    } as unknown as Provider;
+    const pool = new SessionPool();
+    const drain = async (it: AsyncIterable<FunnelEvent>) => {
+      for await (const _ of it);
+    };
+    const a = drain(pool.run(provider, claude("a", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(made).toBe(1));
+    const b = drain(pool.run(provider, claude("b")));
+    await vi.waitFor(() => expect(made).toBe(2));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(pool.list()).toMatchObject([{ sessionId: "shared", busy: true }]);
+    expect(pool.close("shared")).toBe(true);
+    expect(closed).toEqual([true, true]);
+    await Promise.all([a, b]);
+    expect(pool.close("shared")).toBe(false);
+  });
+
+  // A fake whose sessions each report "shared" when their `report` gate opens (or at once), then run until their
+  // `finish` gate opens or they are closed. A closed one can report the session again while its turn drains.
+  const pooled = (id: string, opts: { holdReport?: boolean; reportOnClose?: boolean; reportAgain?: boolean } = {}) => {
+    const made: { report: () => void; finish: () => void; closed: boolean }[] = [];
+    const provider = {
+      id,
+      run: async function* () {},
+      openSession: async () => {
+        let report!: () => void, finish!: () => void;
+        const reported = new Promise<void>((r) => (report = r));
+        const finished = new Promise<void>((r) => (finish = r));
+        const s = { report, finish, closed: false };
+        made.push(s);
+        return {
+          sessionId: "shared",
+          get alive() {
+            return !s.closed;
+          },
+          async *turn(): AsyncGenerator<FunnelEvent> {
+            if (opts.holdReport) await reported;
+            yield { type: "session", sessionId: "shared" };
+            await finished;
+            if ((s.closed && opts.reportOnClose) || opts.reportAgain) yield { type: "session", sessionId: "shared" };
+            yield s.closed ? { type: "error", code: "cli-failed", message: "closed" } : { type: "done", text: "ok", finishReason: "stop" };
+          },
+          close() {
+            s.closed = true;
+            s.finish();
+          },
+        };
+      },
+    } as unknown as Provider;
+    return { provider, made };
+  };
+  const drain = async (it: AsyncIterable<FunnelEvent>) => {
+    for await (const _ of it);
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+
+  it("closes a displaced turn by its session id after the turn that displaced it is gone", async () => {
+    const { provider, made } = pooled("claude");
+    // One slot: the second process is evicted as soon as its turn ends, while the first turn still runs.
+    const pool = new SessionPool({ max: 1 });
+    const a = drain(pool.run(provider, claude("a", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(made).toHaveLength(1));
+    await tick();
+    const b = drain(pool.run(provider, claude("b")));
+    await vi.waitFor(() => expect(made).toHaveLength(2));
+    await tick();
+    made[1]!.finish();
+    await b;
+    expect(made[1]!.closed).toBe(true);
+    expect(made[0]!.closed).toBe(false);
+    expect(pool.close("shared")).toBe(true);
+    expect(made[0]!.closed).toBe(true);
+    await a;
+  });
+
+  it("does not close a turn that has not reported its session yet, nor one of another provider", async () => {
+    const codex = pooled("codex", { holdReport: true });
+    const other = pooled("claude");
+    const pool = new SessionPool();
+    const input = claude("a", { sessionId: "shared" });
+    const a = drain(pool.run(codex.provider, { ...input, selection: { ...input.selection, provider: "codex" } }));
+    const b = drain(pool.run(other.provider, claude("b", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(pool.list()).toMatchObject([{ provider: "claude", busy: true }]));
+    expect(codex.made).toHaveLength(1);
+    // The codex turn has not reported "shared" yet, so it is no turn of that session yet.
+    expect(pool.close("shared", "codex")).toBe(false);
+    expect(pool.close("shared")).toBe(true);
+    expect([codex.made[0]!.closed, other.made[0]!.closed]).toEqual([false, true]);
+    codex.made[0]!.report();
+    codex.made[0]!.finish();
+    await Promise.all([a, b]);
+  });
+
+  it("does not let a displaced turn take its session id back by reporting it again", async () => {
+    const { provider, made } = pooled("claude", { reportAgain: true });
+    const pool = new SessionPool();
+    const a = drain(pool.run(provider, claude("a", { sessionId: "shared" })));
+    await vi.waitFor(() => expect(made).toHaveLength(1));
+    await tick();
+    const b = drain(pool.run(provider, claude("b")));
+    await vi.waitFor(() => expect(made).toHaveLength(2));
+    await tick();
+    made[1]!.finish();
+    await b;
+    // The displaced first turn reports "shared" again as it ends. The idle second process keeps the session.
+    made[0]!.finish();
+    await a;
+    expect(made.map((m) => m.closed)).toEqual([true, false]);
+    expect(pool.list()).toMatchObject([{ sessionId: "shared", busy: false }]);
+    pool.closeAll();
+  });
+
+  it("does not let a closed process take its session id back", async () => {
+    const { provider, made } = pooled("claude", { reportOnClose: true });
+    const pool = new SessionPool();
+    // Whether close found something when the closed first turn reported "shared" again, while it was draining.
+    let foundWhileDraining: boolean | undefined;
+    const a = (async () => {
+      let reports = 0;
+      for await (const e of pool.run(provider, claude("a", { sessionId: "shared" }))) {
+        if (e.type === "session" && ++reports === 2) foundWhileDraining = pool.close("shared", "claude");
+      }
+    })();
+    await vi.waitFor(() => expect(made).toHaveLength(1));
+    await tick();
+    const b = drain(pool.run(provider, claude("b")));
+    await vi.waitFor(() => expect(made).toHaveLength(2));
+    await tick();
+    made[1]!.finish();
+    await b;
+    // Closes the idle second process and the displaced first turn.
+    expect(pool.close("shared")).toBe(true);
+    await a;
+    expect(made.map((m) => m.closed)).toEqual([true, true]);
+    expect(foundWhileDraining).toBe(false);
   });
 });

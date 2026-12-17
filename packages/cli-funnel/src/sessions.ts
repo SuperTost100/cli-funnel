@@ -32,6 +32,8 @@ interface Entry {
   /** The selection the process was started with. The whole input is not kept: it can hold attachments and closures. */
   selection: Selection;
   key?: string;
+  /** The key a later turn took over while this one was running (see `register`). `close` with that key stops it too. */
+  displaced?: string;
   busy: boolean;
   lastUsed: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -148,7 +150,8 @@ export class SessionPool {
       entry.lastUsed = Date.now();
       // An aborted turn is not dropped here. The live session decides: Claude Code stops its process, Codex keeps its
       // app-server when `turn/interrupt` ended the turn cleanly.
-      if (!terminal || !entry.live.alive) this.drop(entry);
+      // A process no session id reaches, because another turn reported its session later (see `register`), closes too.
+      if (!terminal || !entry.live.alive || !entry.key) this.drop(entry);
       else this.idle(entry);
     }
   }
@@ -181,12 +184,19 @@ export class SessionPool {
     );
   }
 
-  /** Stops the process of one session. A running turn ends as cancelled. Returns false when there was none. */
+  /**
+   * Stops the processes of one session: the one its id finds, and any turn still running that a later turn displaced
+   * (see `register`). A running turn ends as cancelled. Returns false when there was none.
+   */
   close(sessionId: string, provider?: ProviderId): boolean {
     const entry = this.find(sessionId, provider);
-    if (!entry) return false;
-    this.drop(entry);
-    return true;
+    // Without a provider, the session the id finds decides it, else the first displaced turn of that id. Session ids of
+    // different providers can collide.
+    const owner = provider ?? entry?.provider ?? [...this.entries].find((e) => e.displaced === keyOf(e.provider, sessionId))?.provider;
+    const key = owner ? keyOf(owner, sessionId) : undefined;
+    const displaced = key ? [...this.entries].filter((e) => e.displaced === key) : [];
+    for (const e of entry ? [entry, ...displaced] : displaced) this.drop(e);
+    return Boolean(entry) || displaced.length > 0;
   }
 
   /** Stops every live process. Later turns start new ones. */
@@ -201,10 +211,18 @@ export class SessionPool {
 
   private register(entry: Entry, sessionId: string): void {
     const key = keyOf(entry.provider, sessionId);
+    // A closed or displaced process can report its session again while its turn drains. It must not take the id back.
+    if (!this.entries.has(entry) || entry.displaced === key) return;
     if (entry.key === key) return;
     if (entry.key) this.byKey.delete(entry.key);
     const other = this.byKey.get(key);
-    if (other && other !== entry) this.drop(other);
+    // Two turns that resumed the same session in new processes both report it. A busy one keeps its process until its
+    // turn ends: dropping it would cut that turn off halfway. The session id no longer finds or lists it, `close` still
+    // stops it, and its process closes when the turn ends.
+    if (other && other !== entry) {
+      if (other.busy) [other.displaced, other.key] = [key, undefined];
+      else this.drop(other);
+    }
     entry.key = key;
     this.byKey.set(key, entry);
   }
