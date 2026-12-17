@@ -32,6 +32,8 @@ interface Entry {
   /** The selection the process was started with. The whole input is not kept: it can hold attachments and closures. */
   selection: Selection;
   key?: string;
+  /** The key a later turn took over while this one was running (see `register`). `close` with that key stops it too. */
+  displaced?: string;
   busy: boolean;
   lastUsed: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -188,9 +190,11 @@ export class SessionPool {
    */
   close(sessionId: string, provider?: ProviderId): boolean {
     const entry = this.find(sessionId, provider);
-    // Without a provider, the session the id finds decides it. Session ids of different providers can collide.
-    const owner = provider ?? entry?.provider;
-    const displaced = [...this.entries].filter((e) => !e.key && e.busy && e.provider === owner && e.live.sessionId === sessionId);
+    // Without a provider, the session the id finds decides it, else the first displaced turn of that id. Session ids of
+    // different providers can collide.
+    const owner = provider ?? entry?.provider ?? [...this.entries].find((e) => e.displaced === keyOf(e.provider, sessionId))?.provider;
+    const key = owner ? keyOf(owner, sessionId) : undefined;
+    const displaced = key ? [...this.entries].filter((e) => e.displaced === key) : [];
     for (const e of entry ? [entry, ...displaced] : displaced) this.drop(e);
     return Boolean(entry) || displaced.length > 0;
   }
@@ -216,7 +220,7 @@ export class SessionPool {
     // turn ends: dropping it would cut that turn off halfway. The session id no longer finds or lists it, `close` still
     // stops it, and its process closes when the turn ends.
     if (other && other !== entry) {
-      if (other.busy) other.key = undefined;
+      if (other.busy) [other.displaced, other.key] = [key, undefined];
       else this.drop(other);
     }
     entry.key = key;
