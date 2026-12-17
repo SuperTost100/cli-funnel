@@ -37,7 +37,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          open=$(gh issue list --state open --search "CLI drift detected in:title" --json number --jq '.[0].number // empty')
+          # Only an issue this workflow opened, by its exact title prefix, so an unrelated issue never takes the report.
+          open=$(gh issue list --state open --author "app/github-actions" --search "CLI drift detected in:title" --json number,title \
+            --jq '[.[] | select(.title | startswith("CLI drift detected "))][0].number // empty')
           if [ -n "$open" ]; then
             { echo "Still drifting on $(date -u +%F):"; echo; cat drift.txt; } > comment.txt
             gh issue comment "$open" --body-file comment.txt
