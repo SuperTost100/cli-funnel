@@ -108,6 +108,12 @@ describe("antigravity parser", () => {
     expect(none).not.toContain("--mode");
     expect(none).not.toContain("--dangerously-skip-permissions");
   });
+
+  it("keeps a session id that starts with a dash in the --conversation argument, so it cannot add a flag", () => {
+    const args = buildArgs({ ...input({ access: "none" }), sessionId: "--dangerously-skip-permissions" });
+    expect(args).toContain("--conversation=--dangerously-skip-permissions");
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
 });
 
 describe("antigravity none", () => {

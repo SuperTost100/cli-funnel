@@ -51,9 +51,15 @@ function searchPath(): string[] {
   return [...new Set([...(process.env.PATH ?? "").split(delimiter).filter(Boolean), ...loginShellPath(), ...EXTRA_DIRS])];
 }
 
-/** Environment for a child CLI: the full search path, so Node-based CLIs find `node` too. */
+/**
+ * Environment for a child CLI: the full search path, so Node-based CLIs find `node` too. The server token stays out,
+ * because the CLI passes its environment on to the shell commands and MCP servers it starts, and an agent that runs
+ * `env` would otherwise get a credential that outlives the run.
+ */
 export function childEnv(extra?: Record<string, string | undefined>): NodeJS.ProcessEnv {
-  return { ...process.env, PATH: searchPath().join(delimiter), ...extra };
+  // Windows reads environment names without case, so `Cli_Funnel_Token` is the token there too.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "CLI_FUNNEL_TOKEN"));
+  return { ...env, PATH: searchPath().join(delimiter), ...extra };
 }
 
 /** Finds a CLI on PATH, the login shell PATH and the usual install dirs. GUI apps often start with a thin PATH. */

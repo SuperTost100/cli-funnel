@@ -85,7 +85,7 @@ export function buildArgs(
   if (effort) args.push("--effort", effort);
   if (selection.access === "accept-edits") args.push("--mode", "accept-edits");
   if (selection.access === "full") args.push("--dangerously-skip-permissions");
-  if (input.sessionId) args.push("--conversation", input.sessionId);
+  if (input.sessionId) args.push(flag("--conversation", input.sessionId));
   args.push(...optionArgs(input));
   if (mcpDir) args.push(flag("--add-dir", mcpDir));
   return args;

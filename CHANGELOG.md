@@ -6,6 +6,8 @@
 
 - **Ctrl-C, SIGTERM and SIGHUP stop the CLI a command started.** `run`, `mcp` and `serve` without a run log exited on a signal without stopping the process group of the CLI they had started, so Claude Code or Codex, and the shell commands and MCP servers they ran, kept going in the background. Every command now exits through its exit hook, which kills those groups, with exit code 130, 143 or 129. `docker stop` no longer waits 10 seconds either, since Node as PID 1 now answers SIGTERM.
 - **The MCP server's `run` stops after 30 minutes**, the same default as `serve`. Before, a CLI that never answered held the calling agent's tool call forever. `createMcpServer` takes `timeoutMs` to change it, and 0 turns the limit off.
+- **A `sessionId` that starts with `-` can no longer add a flag to the CLI.** Claude Code, Cursor Agent and Antigravity got the id as a separate argument after `--resume` or `--conversation`, and their parsers read a following `-` value as a new flag, so `sessionId: "--dangerously-skip-permissions"` turned into that flag. The id now goes in one argument (`--resume=<id>`, `--conversation=<id>`). Checked live on Claude Code 2.1.339 and agy 1.5.32: a normal id still resumes, and Claude Code reads `--resume=--dangerously-skip-permissions` as an unknown session id.
+- **The server token no longer reaches the CLIs.** `CLI_FUNNEL_TOKEN` was copied into every CLI's environment, and from there into the shell commands and MCP servers it ran, so an agent that ran `env` could read a credential for the server. It is now left out.
 
 ## 1.0.0
 

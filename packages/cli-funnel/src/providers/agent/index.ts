@@ -132,7 +132,7 @@ export function buildArgs(input: RunInput, model: string, workspace = requireMac
     workspace,
     "--trust",
     ...accessFlags(requireMachine(input.selection).access),
-    ...(input.sessionId ? ["--resume", input.sessionId] : []),
+    ...(input.sessionId ? [flag("--resume", input.sessionId)] : []),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...extra,
   ];

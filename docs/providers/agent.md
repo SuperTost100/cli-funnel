@@ -23,7 +23,7 @@ Provider id `agent`. Spawns the official `agent` binary in print mode, writes th
 
 ```bash
 agent -p --output-format stream-json --stream-partial-output \
-  --model <id> --workspace <cwd> --trust [access flag] [--resume <sessionId>] \
+  --model <id> --workspace <cwd> --trust [access flag] [--resume=<sessionId>] \
   [--plugin-dir <dir>] < prompt
 ```
 
