@@ -11,11 +11,17 @@ export function real(p: string): string | undefined {
   }
 }
 
+/** The path with a Windows drive letter in upper case. `realpathSync` keeps the case it was given, and "c:" is "C:". */
+const drive = (p: string): string => (process.platform === "win32" ? p.replace(/^[a-z]:/, (d) => d.toUpperCase()) : p);
+
 /**
  * True when `p` is one of `roots` or sits below one. Both must be resolved already, see `real`. A filesystem root
  * ("/", "C:\\") already ends in the separator, and adding another would refuse everything below it.
  */
-export const insideRoots = (roots: string[], p: string): boolean => roots.some((r) => p === r || p.startsWith(r.endsWith(sep) ? r : r + sep));
+export const insideRoots = (roots: string[], p: string): boolean => {
+  const q = drive(p);
+  return roots.map(drive).some((r) => q === r || q.startsWith(r.endsWith(sep) ? r : r + sep));
+};
 
 /** Returns the real path of a folder a run may use, or undefined when the run may not use it. */
 export type CwdGuard = (cwd: string) => string | undefined;
