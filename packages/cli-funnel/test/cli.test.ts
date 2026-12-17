@@ -289,6 +289,14 @@ describe.skipIf(process.platform === "win32")("cli signals", () => {
     } finally {
       // A regression must not leave the fake running: it sits in its own process group, so nothing else stops it.
       child.kill("SIGKILL");
+      // The fake may have written its pid after the last poll.
+      if (!pid) {
+        try {
+          pid = Number(readFileSync(pidFile, "utf8"));
+        } catch {
+          /* it never started */
+        }
+      }
       if (pid && alive(pid)) process.kill(pid, "SIGKILL");
     }
   });
