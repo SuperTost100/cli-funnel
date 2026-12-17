@@ -20,6 +20,8 @@ export interface McpServerOptions {
   version?: string;
   /** Diagnostics. The stdio transport never writes them to stdout, so point this at stderr. */
   log?: (message: string) => void;
+  /** Stops a run after this many milliseconds, so a hung CLI cannot hold the caller's tool call forever. Default 30 minutes, the same as `serve`. 0 means no limit. */
+  timeoutMs?: number;
 }
 
 type Id = string | number;
@@ -142,6 +144,7 @@ export function createMcpServer(options: McpServerOptions) {
   const cwdGuard = createCwdGuard(options.fsRoots);
   const defaultCwd = options.cwd ?? process.cwd();
   const log = options.log ?? (() => {});
+  const timeoutMs = options.timeoutMs ?? 30 * 60_000;
   const inFlight = new Map<Id, AbortController>();
   let version: string = MCP_VERSIONS[0];
 
@@ -204,6 +207,7 @@ export function createMcpServer(options: McpServerOptions) {
       system,
       responseSchema: responseSchema as RunInput["responseSchema"],
       signal,
+      timeoutMs: timeoutMs || undefined,
     };
     return funnel.run(input);
   }

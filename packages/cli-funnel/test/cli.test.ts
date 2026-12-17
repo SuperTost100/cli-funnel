@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "tsup";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fakeShCli } from "./fake-cli.js";
+import { fakeNodeCli, fakeShCli } from "./fake-cli.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const MODEL = "claude-opus-5-5";
@@ -233,5 +233,57 @@ describe("cli serve", () => {
       child.on("close", () => done(text));
     }).finally(() => child.kill());
     expect(line).toMatch(/listening on http:\/\/\[::1\]:\d+/);
+  });
+});
+
+// A claude that never finishes: it reports a session, writes its pid to a file and waits. Nothing it does on its own
+// makes it exit, so only cli-funnel killing its process group stops it.
+const HANGING_CLAUDE = `if (process.argv[2] === "--version") { console.log("2.1.283 (Claude Code)"); process.exit(0); }
+process.getBuiltinModule("node:fs").writeFileSync(process.env.PID_FILE, String(process.pid));
+console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "s1" }));
+setInterval(() => {}, 1000);`;
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe.skipIf(process.platform === "win32")("cli signals", () => {
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ] as const)("stops the CLI it started on %s and exits with %i", { timeout: 20_000 }, async (sig, expected) => {
+    const pidFile = join(work, `pid-${sig}`);
+    const hanging = fakeNodeCli(join(work, "claude-hang"), HANGING_CLAUDE);
+    const child = spawn(process.execPath, [cli, "run", "claude", MODEL, "hi"], {
+      env: { ...process.env, CLI_FUNNEL_CLAUDE_BIN: hanging, XDG_STATE_HOME: join(work, "state"), PID_FILE: pidFile },
+      cwd: work,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const closed = new Promise<number | null>((resolve) => child.on("close", (code) => resolve(code)));
+    const pid = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("the fake CLI never started")), 10_000);
+      const poll = setInterval(() => {
+        try {
+          const n = Number(readFileSync(pidFile, "utf8"));
+          if (n) (clearInterval(poll), clearTimeout(timer), resolve(n));
+        } catch {
+          /* not written yet */
+        }
+      }, 50);
+    });
+    child.kill(sig);
+    expect(await closed).toBe(expected);
+    // SIGKILL to the group is synchronous in the exit hook, but the kernel may need a moment to reap it.
+    const deadline = Date.now() + 2_000;
+    while (alive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    const left = alive(pid);
+    if (left) process.kill(pid, "SIGKILL");
+    expect(left).toBe(false);
   });
 });
