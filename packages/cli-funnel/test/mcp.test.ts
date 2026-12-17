@@ -303,7 +303,8 @@ describe("mcp stdio", () => {
     const watched = { ...hungFunnel, run: (input: RunInput) => (limits.push(input.timeoutMs), hungFunnel.run(input)) };
     const s = createMcpServer({ funnel: watched, fsRoots: [root], cwd: project, timeoutMs: 50 });
     const res = await s.handle(callRun({ selection: selection(), prompt: "hi" }));
-    expect(res?.result).toMatchObject({ structuredContent: { timeout: true, finishReason: "cancelled" } });
+    expect(res?.result).toMatchObject({ isError: true, structuredContent: { timeout: true, finishReason: "cancelled" } });
+    expect((res?.result as { content: { text: string }[] }).content[0]!.text).toMatch(/time limit of 0.05 s/);
     await createMcpServer({ funnel: { ...watched, run: (input: RunInput) => (limits.push(input.timeoutMs), funnel.run(input)) }, fsRoots: [root], cwd: project }).handle(
       callRun({ selection: selection(), prompt: "hi" }),
     );

@@ -257,7 +257,7 @@ describe.skipIf(process.platform === "win32")("cli signals", () => {
     ["SIGINT", 130],
     ["SIGTERM", 143],
     ["SIGHUP", 129],
-  ] as const)("stops the CLI it started on %s and exits with %i", { timeout: 20_000 }, async (sig, expected) => {
+  ] as const)("stops the CLI it started on %s and exits with %i", { timeout: 30_000 }, async (sig, expected) => {
     const pidFile = join(work, `pid-${sig}`);
     const hanging = fakeNodeCli(join(work, "claude-hang"), HANGING_CLAUDE);
     const child = spawn(process.execPath, [cli, "run", "claude", MODEL, "hi"], {
@@ -266,24 +266,30 @@ describe.skipIf(process.platform === "win32")("cli signals", () => {
       stdio: ["ignore", "pipe", "pipe"],
     });
     const closed = new Promise<number | null>((resolve) => child.on("close", (code) => resolve(code)));
-    const pid = await new Promise<number>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("the fake CLI never started")), 10_000);
-      const poll = setInterval(() => {
-        try {
-          const n = Number(readFileSync(pidFile, "utf8"));
-          if (n) (clearInterval(poll), clearTimeout(timer), resolve(n));
-        } catch {
-          /* not written yet */
-        }
-      }, 50);
-    });
-    child.kill(sig);
-    expect(await closed).toBe(expected);
-    // SIGKILL to the group is synchronous in the exit hook, but the kernel may need a moment to reap it.
-    const deadline = Date.now() + 2_000;
-    while (alive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
-    const left = alive(pid);
-    if (left) process.kill(pid, "SIGKILL");
-    expect(left).toBe(false);
+    let pid = 0;
+    try {
+      pid = await new Promise<number>((resolve, reject) => {
+        const poll = setInterval(() => {
+          try {
+            const n = Number(readFileSync(pidFile, "utf8"));
+            if (n) (clearInterval(poll), clearTimeout(timer), resolve(n));
+          } catch {
+            /* not written yet */
+          }
+        }, 50);
+        const timer = setTimeout(() => (clearInterval(poll), reject(new Error("the fake CLI never started"))), 10_000);
+      });
+      child.kill(sig);
+      const code = await Promise.race([closed, new Promise<string>((r) => setTimeout(() => r("still running"), 10_000))]);
+      expect(code).toBe(expected);
+      // SIGKILL to the group is synchronous in the exit hook, but the kernel may need a moment to reap it.
+      const deadline = Date.now() + 2_000;
+      while (alive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+      expect(alive(pid)).toBe(false);
+    } finally {
+      // A regression must not leave the fake running: it sits in its own process group, so nothing else stops it.
+      child.kill("SIGKILL");
+      if (pid && alive(pid)) process.kill(pid, "SIGKILL");
+    }
   });
 });

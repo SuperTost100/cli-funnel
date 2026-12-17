@@ -228,7 +228,10 @@ export function createMcpServer(options: McpServerOptions) {
       }
       if (name === "list_models") return structured({ models: await funnel.models(providerOf(args.provider)) });
       const result = await run(args, signal);
-      return structured({ ...result }, result.text || (result.structured !== undefined ? JSON.stringify(result.structured) : ""));
+      const text = result.text || (result.structured !== undefined ? JSON.stringify(result.structured) : "");
+      // A client on a revision without structuredContent sees only the text, so the error flag tells it the run did not finish.
+      if (result.timeout) return { ...structured({ ...result }, `The run stopped at the server's time limit of ${timeoutMs / 1000} s.${text ? `\n\n${text}` : ""}`), isError: true };
+      return structured({ ...result }, text);
     } catch (err) {
       if (!(err instanceof ToolFailure)) log(`tool ${name} failed: ${message(err)}`);
       return textResult(message(err), true);
