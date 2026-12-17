@@ -29,12 +29,13 @@ export interface HandlerOptions extends RunLimits {
   basePath?: string;
   /**
    * Require `Authorization: Bearer <token>` on every request. Set this whenever the server is reachable by anyone but you.
-   * Without a token the handler only answers requests addressed to a loopback host, an IP address or a Tailscale name,
-   * from a page on the same host. A website open in the user's browser cannot start runs.
+   * Without a token the handler only answers requests addressed to a loopback host, a Tailscale name or a host in
+   * `allowedHosts`, from a page on the same host. A website open in the user's browser cannot start runs. The check reads
+   * the Host header, which a client that connects directly can set to anything, so it does not keep other machines out.
    */
   token?: string;
   /**
-   * More host names to accept without a token, for the Host and Origin headers. ".example.com" also matches its subdomains.
+   * More host names or IP addresses to accept without a token, for the Host and Origin headers. ".example.com" also matches its subdomains.
    * "*" accepts any host and turns the check off.
    */
   allowedHosts?: string[];
@@ -94,11 +95,6 @@ function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
 }
 
-/** True for an IPv4 or IPv6 literal. DNS rebinding needs a domain name, so a literal is safe to accept as Host. */
-function isIpLiteral(hostname: string): boolean {
-  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.startsWith("[");
-}
-
 /** The body of `POST /approvals/:run/:id`. A plain decision stays a string, so callers that return strings see strings. */
 function approvalAnswer(body: unknown): ApprovalDecision {
   const reply = approvalReply(body);
@@ -146,7 +142,13 @@ export function createHandler(funnel: Funnel, options: HandlerOptions = {}) {
     throw new Error(`openai.cwd ${openai.cwd} does not exist or is outside fsRoots. Add it to fsRoots or choose another folder.`);
   }
   // A Host that is a domain name we do not know means DNS rebinding. An Origin on another host means another website.
-  const allowed = (options.allowedHosts ?? []).map((h) => h.toLowerCase());
+  // A LAN or tailnet IP address is refused too unless listed, so a browser on another machine gets a 403. Only a token
+  // keeps out a client that sets its own Host.
+  // An IPv6 address is written bare in the list and arrives in brackets, in the URL's own spelling.
+  const allowed = (options.allowedHosts ?? []).map((h) => {
+    const name = h.toLowerCase();
+    return name.includes(":") ? (hostnameOf(`http://${name.startsWith("[") ? name : `[${name}]`}`) ?? name) : name;
+  });
   const listed = (name: string) => allowed.some((h) => h === "*" || h === name || (h.startsWith(".") && (name.endsWith(h) || name === h.slice(1))));
   const localOnly = (req: Request): string | undefined => {
     // Tailscale sets this on every Funnel request and strips it from the rest. Funnel is the public internet.
@@ -156,7 +158,7 @@ export function createHandler(funnel: Funnel, options: HandlerOptions = {}) {
     if (host) {
       // tailscale serve keeps the Host and overwrites Tailscale-User-Login, so a request that has it came from the tailnet.
       const tailnet = options.tailscale !== false && !!name?.endsWith(".ts.net") && req.headers.has("tailscale-user-login");
-      if (!name || !(isLoopback(name) || isIpLiteral(name) || tailnet || listed(name))) return `Host ${host} is not a local address.`;
+      if (!name || !(isLoopback(name) || tailnet || listed(name))) return `Host ${host} is not a local address.`;
     }
     const origin = req.headers.get("origin");
     if (!origin) return undefined;

@@ -76,7 +76,7 @@ A flag beats the file, and the file beats the environment. `--fs-root` replaces 
 
 ## Token and hosts
 
-Without a token, the server answers only loopback addresses, IP addresses and `tailscale serve` names, and refuses requests from pages on other hosts. With a token, any client that sends it is accepted.
+Without a token, the server answers only loopback addresses, `tailscale serve` names and the hosts in `CLI_FUNNEL_ALLOWED_HOSTS`, and refuses requests from pages on other hosts. A LAN or tailnet IP address needs a token or an `allowedHosts` entry. With a token, any client that sends it is accepted.
 
 Set the token in the environment so it stays out of the process list:
 
