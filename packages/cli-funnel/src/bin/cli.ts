@@ -153,6 +153,18 @@ const funnel = createFunnel({
   history: fileHistory(sessions),
   onEvent: runLog,
 });
+// Node skips the `exit` event when a signal it has no listener for kills it, and the `exit` hook is what stops the
+// process groups of the CLIs a run started. So every command leaves through process.exit: Ctrl-C, a service stop or
+// a closed terminal waits for the run log's last lines, then exits with the usual code for that signal. A second
+// signal exits at once.
+let stopping = false;
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+  process.on(signal, () => {
+    if (stopping || !runLog) return process.exit(code);
+    stopping = true;
+    void runLog.flush().finally(() => process.exit(code));
+  });
+}
 const [command, providerArg, ...rest] = positionals;
 const out = (s: string) => process.stdout.write(s + "\n");
 /** Prints a usage error on stderr and exits with 2. */
@@ -377,13 +389,6 @@ async function main() {
       return usage(err instanceof Error ? err.message : String(err));
     }
     const { url } = await serveNode(handler, { port, host });
-    if (runLog) {
-      // The run log writes in the background. Ctrl-C or a service stop waits for the last lines, then exits with the
-      // usual code for that signal. A second signal kills the process at once.
-      for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
-        process.once(signal, () => void runLog.flush().finally(() => process.exit(code)));
-      }
-    }
     out(`cli-funnel listening on ${url}`);
     out(`OpenAI-compatible base URL: ${url}/v1   (model ids look like claude/claude-sonnet-5)`);
     return;

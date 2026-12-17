@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { createFunnel } from "../src/funnel.js";
 import { createMcpServer, serveStdio } from "../src/mcp/server.js";
-import type { AccessLevel, FunnelEvent, Provider, ProviderId } from "../src/types.js";
+import type { AccessLevel, FunnelEvent, Provider, ProviderId, RunInput } from "../src/types.js";
 
 const seen: { access?: AccessLevel; cwd?: string; system?: string; schema?: boolean }[] = [];
 
@@ -288,5 +288,26 @@ describe("mcp stdio", () => {
     await s.handle({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 9 } });
     await reply;
     expect(aborted).toBe(true);
+  });
+
+  it("stops a run after the server's time limit, 30 minutes unless set", async () => {
+    const hung: Provider = {
+      ...fake,
+      async *run(input) {
+        await new Promise<void>((resolve) => input.signal?.addEventListener("abort", () => resolve()));
+        yield { type: "done", text: "", finishReason: "cancelled" };
+      },
+    };
+    const hungFunnel = createFunnel({ providers: { claude: hung } });
+    const limits: (number | undefined)[] = [];
+    const watched = { ...hungFunnel, run: (input: RunInput) => (limits.push(input.timeoutMs), hungFunnel.run(input)) };
+    const s = createMcpServer({ funnel: watched, fsRoots: [root], cwd: project, timeoutMs: 50 });
+    const res = await s.handle(callRun({ selection: selection(), prompt: "hi" }));
+    expect(res?.result).toMatchObject({ isError: true, structuredContent: { timeout: true, finishReason: "cancelled" } });
+    expect((res?.result as { content: { text: string }[] }).content[0]!.text).toMatch(/time limit of 0.05 s/);
+    await createMcpServer({ funnel: { ...watched, run: (input: RunInput) => (limits.push(input.timeoutMs), funnel.run(input)) }, fsRoots: [root], cwd: project }).handle(
+      callRun({ selection: selection(), prompt: "hi" }),
+    );
+    expect(limits).toEqual([50, 1_800_000]);
   });
 });

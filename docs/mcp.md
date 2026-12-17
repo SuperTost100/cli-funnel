@@ -77,6 +77,7 @@ This is the first version.
 
 - Stdio only. There is no `--transport http` yet.
 - No `status` or `cancel` tool, and no streaming. `run` waits for the whole answer. A client can still cancel with the protocol's `notifications/cancelled`, and closing stdin ends every run in progress.
+- A run stops after 30 minutes, the same limit `serve` uses, so a CLI that hangs cannot hold the tool call forever. The result is then an error that says so, with `timeout: true` in `structuredContent` and any text the run wrote before it stopped.
 - No approval forwarding, so no `supervised` access.
 - A run costs what it costs on the provider: subscription usage for the CLIs, credit for the API providers. Access `none` also keeps it small.
 - Providers come from the same setup as the rest of cli-funnel, including `CLI_FUNNEL_OPENAI_COMPATIBLE` and the API key variables. See [API keys](api-keys.md).

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Ctrl-C, SIGTERM and SIGHUP stop the CLI a command started.** `run`, `mcp` and `serve` without a run log exited on a signal without stopping the process group of the CLI they had started, so Claude Code or Codex, and the shell commands and MCP servers they ran, kept going in the background. Every command now exits through its exit hook, which kills those groups, with exit code 130, 143 or 129. `docker stop` no longer waits 10 seconds either, since Node as PID 1 now answers SIGTERM.
+- **The MCP server's `run` stops after 30 minutes**, the same default as `serve`. Before, a CLI that never answered held the calling agent's tool call forever. `createMcpServer` takes `timeoutMs` to change it, and 0 turns the limit off.
+
 ## 1.0.0
 
 Antigravity runs over the Agent Client Protocol by default, and token counts follow one convention on every provider.
