@@ -281,6 +281,11 @@ describe("codex none: configured MCP servers", () => {
     expect(config).not.toHaveProperty("include_apply_patch_tool");
   });
 
+  it("still switches off skill_search, which Codex 0.174 removed and 0.166 has on", () => {
+    expect(noToolsConfig([])["features.skill_search"]).toBe(false);
+    expect(noToolsConfig([])["features.shell_tool"]).toBe(false);
+  });
+
   it("switches the servers off in a nested table, so a dotted name stays one server", () => {
     const config = noToolsConfig(["a.b", "plain"]);
     expect(config.mcp_servers).toEqual({ "a.b": { enabled: false }, plain: { enabled: false } });
