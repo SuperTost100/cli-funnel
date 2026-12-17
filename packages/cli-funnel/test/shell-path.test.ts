@@ -55,4 +55,13 @@ describe("child environment", () => {
       else process.env.CLI_FUNNEL_TOKEN = old;
     }
   });
+
+  it("leaves it out in any case, since Windows reads environment names without case", () => {
+    process.env.Cli_Funnel_Token = "s3cret";
+    try {
+      expect(Object.keys(childEnv()).filter((k) => k.toUpperCase() === "CLI_FUNNEL_TOKEN")).toEqual([]);
+    } finally {
+      delete process.env.Cli_Funnel_Token;
+    }
+  });
 });

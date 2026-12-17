@@ -57,7 +57,8 @@ function searchPath(): string[] {
  * `env` would otherwise get a credential that outlives the run.
  */
 export function childEnv(extra?: Record<string, string | undefined>): NodeJS.ProcessEnv {
-  const { CLI_FUNNEL_TOKEN: _token, ...env } = process.env;
+  // Windows reads environment names without case, so `Cli_Funnel_Token` is the token there too.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "CLI_FUNNEL_TOKEN"));
   return { ...env, PATH: searchPath().join(delimiter), ...extra };
 }
 
