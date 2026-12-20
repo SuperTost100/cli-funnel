@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-The next release is 1.1.0. It changes one behavior that setups may rely on: a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That is a security fix, and the steps under "Migrating from 1.0.0" cover the setups it affects.
+This release adds `providerOptions.claude.strictMcp`, which keeps the user's MCP servers out of a run, and fixes the findings of a quality audit on 2026-12-17. One change may affect setups that relied on it: a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That is a security fix, and the steps under "Migrating from 1.0.0" cover the setups it affects.
 
 ### Added
 
