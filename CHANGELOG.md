@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+The next release is 1.1.0. It changes one behavior that setups may rely on: a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That is a security fix, and the steps under "Migrating from 1.0.0" cover the setups it affects.
+
+### Changed
+
+- **Breaking: without a token, a LAN or tailnet IP address is refused as `Host`.** 1.0.0 accepted any IP literal, which kept DNS rebinding out but let a browser or a plain `curl` on any machine of the network start runs. The shipped Next.js example sets no token and `next dev` listens on every interface, so on café Wi-Fi any other machine could send `POST /api/funnel/run` with `access: "full"` to it. Those requests now get a 403. The check is still not authentication: a client that connects directly can send `Host: localhost`, so an app that other machines can reach needs a token or a bind to `127.0.0.1`. Loopback, `tailscale serve` names and `allowedHosts` are still accepted, and `allowedHosts` now takes IP addresses too. `serve` is unchanged unless you reached it through an IP address, since it already needs a token to listen past loopback.
+
 ### Fixed
 
 - **Ctrl-C, SIGTERM and SIGHUP stop the CLI a command started.** `run`, `mcp` and `serve` without a run log exited on a signal without stopping the process group of the CLI they had started, so Claude Code or Codex, and the shell commands and MCP servers they ran, kept going in the background. Every command now exits through its exit hook, which kills those groups, with exit code 130, 143 or 129. `docker stop` no longer waits 10 seconds either, since Node as PID 1 now answers SIGTERM.
@@ -11,6 +17,11 @@
 - **Codex 0.174 and newer pass the drift check again.** Codex removed the `skill_search` feature in 0.174 rather than renaming it: 0.178 lists it as removed, and no new feature took its place. Access `none` still switches it off, because Codex 0.150 to 0.173 have it on, and 0.178 accepts the setting without a warning. The nightly check now accepts a removed name for such features and reports one only when Codex stops listing it. It also comments on the open drift issue instead of opening a new one every night.
 - **With `keepAlive`, a second turn on the same session no longer stops a running one.** When two turns resumed one session in new processes before either reported it, for example a retry or a double submit, the second report closed the first turn's process halfway. The running process now keeps its turn, and the session id finds the process that reported last. Closing the session stops both, and the earlier process closes when its turn ends.
 - **`--fs-root /` and `fsRoots: ["/"]` allow every folder.** A root that ends in the separator, such as `/` or `C:\`, refused every folder below it with a 403. On Windows, a root and a folder whose drive letters differ in case, such as `c:\work` and `C:\work\app`, now match.
+
+### Migrating from 1.0.0
+
+1. If you reach a handler or `serve` without a token through a LAN or tailnet IP address, set a token, or add the address to `allowedHosts` (`CLI_FUNNEL_ALLOWED_HOSTS` for `serve` and the playground).
+2. `tailscale serve` names such as `devbox.example.ts.net` keep working without either.
 
 ## 1.0.0
 

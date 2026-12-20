@@ -155,11 +155,22 @@ describe("server", () => {
     expect(run.status).toBe(403);
   });
 
-  it("accepts IP addresses and tailscale serve from the same page", async () => {
+  it("refuses a LAN or tailnet IP address unless it is listed, and accepts tailscale serve from the same page", async () => {
     const at = (headers: Record<string, string>) => call("/providers", { headers });
-    expect((await at({ host: "100.64.0.7:4747", origin: "http://100.64.0.7:4747" })).status).toBe(200);
-    expect((await at({ host: "192.168.1.20:4747" })).status).toBe(200);
-    expect((await at({ host: "100.64.0.7:4747", origin: "http://100.64.0.9:4747" })).status).toBe(403);
+    // Anyone on the network can send these, so without a token they are as open as a public address.
+    expect((await at({ host: "192.168.1.20:4747" })).status).toBe(403);
+    expect((await at({ host: "100.64.0.7:4747", origin: "http://100.64.0.7:4747" })).status).toBe(403);
+    expect((await at({ host: "[fd7a:115c:a1e0::1]:4747" })).status).toBe(403);
+    const listed = createHandler(funnel, { allowedHosts: ["100.64.0.7"] });
+    const atListed = (headers: Record<string, string>) => listed(new Request("http://x/providers", { headers }));
+    expect((await atListed({ host: "100.64.0.7:4747", origin: "http://100.64.0.7:4747" })).status).toBe(200);
+    expect((await atListed({ host: "100.64.0.7:4747", origin: "http://100.64.0.9:4747" })).status).toBe(403);
+    expect((await atListed({ host: "192.168.1.20:4747" })).status).toBe(403);
+    // An IPv6 address is listed bare, the way people write it, and arrives in brackets in Host and Origin.
+    const v6 = createHandler(funnel, { allowedHosts: ["FD7A:115C:A1E0::1"] });
+    const atV6 = (headers: Record<string, string>) => v6(new Request("http://x/providers", { headers }));
+    expect((await atV6({ host: "[fd7a:115c:a1e0::1]:4747", origin: "http://[fd7a:115c:a1e0::1]:4747" })).status).toBe(200);
+    expect((await atV6({ host: "[fd7a:115c:a1e0::2]:4747" })).status).toBe(403);
     const tailnet = { host: "devbox.example.ts.net", "tailscale-user-login": "someone" };
     expect((await at({ ...tailnet, origin: "https://devbox.example.ts.net" })).status).toBe(200);
     expect((await at({ ...tailnet, origin: "https://other.example.ts.net" })).status).toBe(403);

@@ -63,8 +63,8 @@ OpenAI-compatible servers come from CLI_FUNNEL_OPENAI_COMPATIBLE, a JSON list su
   [{"id":"lmstudio","name":"LM Studio","baseUrl":"http://127.0.0.1:1234/v1"}]
 Each one becomes the provider openai-compatible:<id>.
 
-Without a token, serve answers only localhost, IP addresses and tailscale serve. CLI_FUNNEL_TOKEN sets the token
-without putting it in the process list. CLI_FUNNEL_ALLOWED_HOSTS adds host names, comma-separated.
+Without a token, serve answers only localhost and tailscale serve. CLI_FUNNEL_TOKEN sets the token without putting
+it in the process list. CLI_FUNNEL_ALLOWED_HOSTS adds host names or IP addresses, comma-separated.
 ".example.com" matches subdomains, "*" turns the check off.`;
 
 const { values, positionals } = parseArgs({
