@@ -779,6 +779,11 @@ export interface ClaudeOptions {
   addDirs?: string[];
   /** MCP servers, as `{ mcpServers: { ... } }`. Starting a server runs a command, so only `full` accepts it. */
   mcpConfig?: Record<string, unknown>;
+  /**
+   * Start only the MCP servers of this run (`mcpServers`, `mcpConfig`), none of the user's own or the claude.ai
+   * connectors. Passes `--strict-mcp-config`, which access `none` always does. Every level accepts it.
+   */
+  strictMcp?: boolean;
   /** Custom subagents keyed by name. Refused at `none`. */
   agents?: Record<string, ClaudeAgent>;
   /** Models to try in order when the selected one is overloaded, comma-separated. */

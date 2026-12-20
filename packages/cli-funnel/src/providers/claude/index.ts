@@ -201,7 +201,7 @@ function schemaInit(input: RunInput): string | undefined {
   return JSON.stringify({ type: "control_request", request_id: "cli-funnel-init", request });
 }
 
-const OPTION_KEYS = ["allowedTools", "disallowedTools", "addDirs", "mcpConfig", "agents", "fallbackModel", "maxBudgetUsd", "forkSession", "forwardSubagentText", "forwardSubagentTools", "betas", "ephemeral"];
+const OPTION_KEYS = ["allowedTools", "disallowedTools", "addDirs", "mcpConfig", "strictMcp", "agents", "fallbackModel", "maxBudgetUsd", "forkSession", "forwardSubagentText", "forwardSubagentTools", "betas", "ephemeral"];
 const AGENT_KEYS = ["description", "prompt", "tools", "disallowedTools", "model"];
 const NOT_NONE = ACCESS_LEVELS.filter((a) => a !== "none");
 
@@ -241,6 +241,8 @@ function optionArgs(input: RunInput, mcpFile?: string): string[] {
   }
   const mcp = mcpConfig(input);
   if (mcp) args.push(flag("--mcp-config", mcpFile ?? JSON.stringify(mcp)));
+  // Only the servers of this run start, none of the user's. It narrows what runs, so every level accepts it, and `none` already has it.
+  if (bool(o.strictMcp, "strictMcp") && access !== "none") args.push("--strict-mcp-config");
   // `none` has no built-in tools and no prompts, so the caller's servers are allowed by name, all of their tools. `--strict-mcp-config` keeps the user's own servers out.
   if (access === "none") for (const [name] of mcpServersFor(input, MCP_KINDS, undefined, MCP_KINDS)) args.push(flag("--allowed-tools", `mcp__${name}`));
   const agents = object(o.agents, "agents");
