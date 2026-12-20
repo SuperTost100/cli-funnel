@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The next release is 2.0.0, because a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That breaks setups that relied on it, so semver needs a new major version.
+The next release is 1.1.0. It changes one behavior that setups may rely on: a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That is a security fix, and the steps under "Migrating from 1.0.0" cover the setups it affects.
 
 ### Changed
 
@@ -18,7 +18,7 @@ The next release is 2.0.0, because a handler without a token no longer accepts a
 - **With `keepAlive`, a second turn on the same session no longer stops a running one.** When two turns resumed one session in new processes before either reported it, for example a retry or a double submit, the second report closed the first turn's process halfway. The running process now keeps its turn, and the session id finds the process that reported last. Closing the session stops both, and the earlier process closes when its turn ends.
 - **`--fs-root /` and `fsRoots: ["/"]` allow every folder.** A root that ends in the separator, such as `/` or `C:\`, refused every folder below it with a 403. On Windows, a root and a folder whose drive letters differ in case, such as `c:\work` and `C:\work\app`, now match.
 
-### Migrating from 1.x
+### Migrating from 1.0.0
 
 1. If you reach a handler or `serve` without a token through a LAN or tailnet IP address, set a token, or add the address to `allowedHosts` (`CLI_FUNNEL_ALLOWED_HOSTS` for `serve` and the playground).
 2. `tailscale serve` names such as `devbox.example.ts.net` keep working without either.
