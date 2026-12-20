@@ -115,6 +115,17 @@ describe("claude providerOptions", () => {
     expect(args("auto", { ephemeral: false })).toEqual(args("auto", undefined));
   });
 
+  it("passes --strict-mcp-config for strictMcp at every level, once, and keeps the caller's mcpServers", () => {
+    const strict = (a: string[]) => a.filter((x) => x === "--strict-mcp-config").length;
+    expect(acceptedAt((a) => args(a, { strictMcp: true }))).toEqual([...ACCESS_LEVELS]);
+    for (const access of ACCESS_LEVELS) expect(strict(args(access, { strictMcp: true })), access).toBe(1);
+    expect(strict(args("supervised", { strictMcp: false }))).toBe(0);
+    expect(args("supervised", { strictMcp: false })).toEqual(args("supervised", undefined));
+    const withServer = args("supervised", { strictMcp: true }, { mcpServers: { app: { type: "http", url: "https://example.test/mcp" } } });
+    expect(withServer.some((x) => x.startsWith("--mcp-config="))).toBe(true);
+    expect(outcome(() => args("auto", { strictMcp: "yes" }))).toBe("invalid-selection");
+  });
+
   it("refuses ephemeral with a sessionId and a value that is not a boolean", () => {
     expect(outcome(() => args("auto", { ephemeral: true }, { sessionId: "s1" }))).toBe("invalid-selection");
     expect(outcome(() => args("auto", { ephemeral: false }, { sessionId: "s1" }))).toBe("invalid-selection");

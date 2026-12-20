@@ -4,6 +4,10 @@
 
 The next release is 1.1.0. It changes one behavior that setups may rely on: a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That is a security fix, and the steps under "Migrating from 1.0.0" cover the setups it affects.
 
+### Added
+
+- **`providerOptions.claude.strictMcp` starts only the run's own MCP servers**, at every access level. It passes `--strict-mcp-config`, which only access `none` did before, so a run that reads untrusted content can keep the user's MCP servers and the claude.ai connectors from starting. A tool deny such as `mcp__*` kept the model away from their tools, but the servers still started. Servers from `mcpServers` and `mcpConfig` still start (#190).
+
 ### Changed
 
 - **Breaking: without a token, a LAN or tailnet IP address is refused as `Host`.** 1.0.0 accepted any IP literal, which kept DNS rebinding out but let a browser or a plain `curl` on any machine of the network start runs. The shipped Next.js example sets no token and `next dev` listens on every interface, so on café Wi-Fi any other machine could send `POST /api/funnel/run` with `access: "full"` to it. Those requests now get a 403. The check is still not authentication: a client that connects directly can send `Host: localhost`, so an app that other machines can reach needs a token or a bind to `127.0.0.1`. Loopback, `tailscale serve` names and `allowedHosts` are still accepted, and `allowedHosts` now takes IP addresses too. `serve` is unchanged unless you reached it through an IP address, since it already needs a token to listen past loopback.
