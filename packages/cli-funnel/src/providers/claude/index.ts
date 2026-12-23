@@ -25,7 +25,7 @@ import { exec, spawnStream, type Streamed } from "../../util/process.js";
 import { openClaudeSession, type Steers } from "./live.js";
 import { FEEDBACK_CHANNELS } from "../feedback.js";
 import { requireMachine } from "../../selection.js";
-import { editPath, newClaudeTrack, parseClaudeMessage, parseUsage, PERMISSION_MODE, type ClaudeTrack, type ForwardSubagents } from "./parser.js";
+import { editPath, newClaudeTrack, parseClaudeMessage, unfinishedCompaction, parseUsage, PERMISSION_MODE, type ClaudeTrack, type ForwardSubagents } from "./parser.js";
 
 const BIN = "claude";
 const TESTED_RANGE = { min: "2.1.0" };
@@ -60,6 +60,8 @@ const capabilities: Capabilities = {
   fileChanges: true,
   questions: true,
   sandbox: true,
+  context: true,
+  compact: true,
   folderConfig: ["instructions", "ignore"],
   folderConfigMinVersion: FOLDER_CONFIG_MIN,
 };
@@ -275,6 +277,7 @@ export const forwardsSubagents = (input: RunInput): ForwardSubagents => ({
 
 /** Plain text, or content blocks when images are attached. Same block shape as the Messages API. */
 export function userContent(input: RunInput): string | unknown[] {
+  if (input.compact) return "/compact";
   if (!input.attachments?.length) return input.prompt;
   return [
     ...input.attachments.map((a) => ({ type: "image", source: { type: "base64", media_type: a.mediaType, data: a.data } })),
@@ -365,6 +368,9 @@ export async function* claudeTurn(
   const warnings = (final = false): FunnelEvent[] =>
     (final ? track.notices.take() : track.notices.takeComplete()).map((message) => ({ type: "warning", message }));
   let started = false;
+  track.manual = input.compact === true;
+  track.compacting = false;
+  let compacted = false;
   // What earlier results of this funnel turn left to report, while a steer message runs as a turn of its own.
   let held: { done?: Extract<FunnelEvent, { type: "done" }>; usage?: Usage; denied: boolean } = { denied: false };
   const heldUsage = function* (): Generator<FunnelEvent> {
@@ -416,6 +422,14 @@ export async function* claudeTurn(
           const path = editPath(e.name, e.input, cwd);
           if (path) track.edits.set(e.id, { path, existed: existsSync(path) });
         }
+        if (e.type === "compaction" && e.status === "done") compacted = true;
+        // With nothing to shorten, `/compact` answers with a sentence and a successful result.
+        if (e.type === "done" && input.compact && !compacted) {
+          e = { type: "error", message: e.text || "Claude Code did not shorten the conversation.", code: "cli-failed" };
+        }
+        // The result counts no tokens for `/compact`, which does take a model call. Its `modelUsage` adds up every run of
+        // the session, so it cannot tell what this one took either.
+        if (e.type === "usage" && input.compact && !e.usage.totalTokens) continue;
         if (more && e.type === "usage") {
           held.usage = addUsage(held.usage, e.usage);
           continue;
@@ -439,6 +453,7 @@ export async function* claudeTurn(
           if (tail) out = { ...e, message: `${e.message} ${tail}` };
         }
         if (e.type === "done" || e.type === "error") {
+          yield* unfinishedCompaction(track);
           yield* heldUsage();
           // After the wait above, so a warning the CLI wrote last is in.
           yield* warnings(true);
@@ -452,6 +467,7 @@ export async function* claudeTurn(
     }
     // The CLI exited before its result. Its last stderr lines often say why.
     if (tap) yield* tap.events();
+    yield* unfinishedCompaction(track);
     // The turn of an earlier result did finish, so its tokens count even though the funnel turn did not.
     yield* heldUsage();
     yield* warnings(true);

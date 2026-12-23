@@ -1,5 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
-import type { FileChange, FunnelEvent, PlanStep, Usage } from "../../types.js";
+import type { Compaction, ContextUse, FileChange, FunnelEvent, PlanStep, Usage } from "../../types.js";
 
 type Params = Record<string, any>;
 type LimitEvent = Extract<FunnelEvent, { type: "limit" }>;
@@ -20,6 +20,28 @@ function errorLimit(error: Params | undefined): LimitEvent[] {
   if (info !== "usageLimitExceeded" && info !== "rateLimitExceeded") return [];
   return [{ type: "limit", kind: info === "usageLimitExceeded" ? "quota" : "rate", detail: error?.message ?? "Codex hit a usage limit." }];
 }
+
+/** The `error` event for a failed turn. `context-full` is Codex's own error kind, sent when it could not shorten the conversation either. */
+function errorEvent(error: Params | undefined, fallback: string): FunnelEvent {
+  const full = error?.codexErrorInfo === "contextWindowExceeded";
+  return { type: "error", message: error?.message ?? fallback, ...(full ? { code: "context-full" } : {}) };
+}
+
+/**
+ * The conversation's size from the `tokenUsage` of a `thread/tokenUsage/updated`. `last` is the latest model call, whose
+ * total is what the conversation takes now, and Codex's own meter reads it too. After a compaction `last` holds only a
+ * total, which is Codex's estimate of the shorter conversation. When the conversation did not fit, Codex sets `total` to
+ * the whole window and leaves the difference in `last`.
+ */
+export function contextUse(tokenUsage: Params | undefined): ContextUse | undefined {
+  const { last, total, modelContextWindow: window } = tokenUsage ?? {};
+  if (typeof last?.totalTokens !== "number") return undefined;
+  const full = typeof window === "number" && window > 0 && isEstimate(last) && total && isEstimate(total) && total.totalTokens === window;
+  return { usedTokens: full ? window : last.totalTokens, ...(typeof window === "number" && window > 0 ? { windowTokens: window } : {}) };
+}
+
+/** True for token counts with a total and no parts. Codex worked them out itself, and no model call spent them. */
+const isEstimate = (t: Params): boolean => !t.inputTokens && !t.outputTokens;
 
 /** A limit from an `account/rateLimits/updated` snapshot, when it says one was reached. Usage below 100% gives none. */
 export function snapshotLimit(snapshot: Params | undefined): LimitEvent[] {
@@ -143,18 +165,25 @@ export class Translator {
   private usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, reasoningTokens: 0, totalTokens: 0 };
   /** Codex sends a rate-limit snapshot after every turn. A reached limit is reported once per run. */
   private limitReported = false;
+  /** Tokens before the compaction that is running. */
+  private compacting: { tokensBefore?: number } | undefined;
+  /** Whether Codex sent the conversation's size since that compaction started. */
+  private sized = false;
   /** Subagent threads by thread id. Their notifications carry their own thread id. */
   private readonly subagents = new Map<string, Subagent>();
 
   /**
    * `cwd` is the thread's working directory, for file change paths that are not absolute. `forward` picks the subagent
    * work that becomes events: their tool calls as `tool.start` and `tool.end` with `parentId`, and their messages as
-   * `subagent.text`.
+   * `subagent.text`. `context` is the conversation's size before the turn, when known. `trigger` is `manual` for a turn
+   * that only shortens the conversation: Codex's messages do not say who asked.
    */
   constructor(
     private threadId: string,
     private cwd: string = process.cwd(),
     private readonly forward: ForwardSubagents = {},
+    private context?: ContextUse,
+    private readonly trigger: Compaction["trigger"] = "auto",
   ) {}
 
   handle(method: string, p: Params = {}): Translated {
@@ -175,6 +204,11 @@ export class Translator {
       case "thread/tokenUsage/updated": {
         const l = p.tokenUsage?.last;
         if (!l) return { events: [] };
+        this.context = contextUse(p.tokenUsage);
+        this.sized = true;
+        const context: FunnelEvent[] = this.context ? [{ type: "context", ...this.context }] : [];
+        // Not a model call, so it is not usage.
+        if (isEstimate(l)) return { events: context };
         const u = this.usage;
         u.inputTokens += l.inputTokens;
         u.outputTokens += l.outputTokens;
@@ -183,7 +217,7 @@ export class Translator {
         // Counted in inputTokens, like the cached ones. Older servers send no such field.
         if (typeof l.cacheWriteInputTokens === "number" && l.cacheWriteInputTokens > 0) u.cacheCreationInputTokens = (u.cacheCreationInputTokens ?? 0) + l.cacheWriteInputTokens;
         u.totalTokens += l.totalTokens;
-        return { events: [{ type: "usage", usage: { ...u } }] };
+        return { events: [{ type: "usage", usage: { ...u } }, ...context] };
       }
       case "account/rateLimits/updated": {
         if (this.limitReported) return { events: [] };
@@ -194,7 +228,7 @@ export class Translator {
       case "error":
         // Codex retries some errors itself. A limit is still worth reporting then.
         if (p.willRetry) return { events: errorLimit(p.error) };
-        return { events: [...errorLimit(p.error), { type: "error", message: p.error?.message ?? "Codex reported an error." }], finished: true };
+        return { events: [...this.unfinishedCompaction(), ...errorLimit(p.error), errorEvent(p.error, "Codex reported an error.")], finished: true };
       case "turn/plan/updated":
         return { events: [planEvent(p)] };
       case "turn/completed":
@@ -212,6 +246,8 @@ export class Translator {
   private fromSubagent(method: string, p: Params): FunnelEvent[] {
     const sub = this.subagents.get(p.threadId);
     if (!sub || (method !== "item/started" && method !== "item/completed")) return [];
+    // itemStarted and itemCompleted would take it for this thread's.
+    if (p.item?.type === "contextCompaction") return [];
     const tag = <E extends FunnelEvent>(e: E): E => ({ ...e, parentId: sub.parentId, ...(sub.agent ? { agent: sub.agent } : {}) });
     // A subagent can start subagents of its own. itemStarted and itemCompleted note them, and without tool events
     // they are noted here, so text forwarding alone still follows them.
@@ -247,6 +283,10 @@ export class Translator {
   private itemStarted(item: Params): FunnelEvent[] {
     this.trackSubagent(item);
     switch (item?.type) {
+      case "contextCompaction":
+        this.sized = false;
+        this.compacting = this.context ? { tokensBefore: this.context.usedTokens } : {};
+        return [{ type: "compaction", status: "started", trigger: this.trigger, ...this.compacting }];
       case "commandExecution":
         return [{ type: "tool.start", id: item.id, name: "command", input: { command: item.command, cwd: item.cwd } }];
       case "fileChange":
@@ -274,6 +314,14 @@ export class Translator {
   private itemCompleted(item: Params): FunnelEvent[] {
     this.trackSubagent(item);
     switch (item?.type) {
+      case "contextCompaction": {
+        // Codex sends the new size just before the item ends.
+        const { tokensBefore } = this.compacting ?? {};
+        const after = this.sized ? this.context?.usedTokens : undefined;
+        this.compacting = undefined;
+        const tokens = tokensBefore === undefined ? {} : { tokensBefore };
+        return [{ type: "compaction", status: "done", trigger: this.trigger, ...tokens, ...(after !== undefined ? { tokensAfter: after } : {}) }];
+      }
       case "agentMessage":
         // Only the final answer, or a message from an older Codex that sets no phase, is result text. Commentary
         // already streamed as text.delta.
@@ -312,11 +360,24 @@ export class Translator {
     }
   }
 
+  /** The end of a compaction that started and never completed: Codex sends no message for it. */
+  private unfinishedCompaction(): FunnelEvent[] {
+    if (!this.compacting) return [];
+    const tokens = this.compacting;
+    this.compacting = undefined;
+    return [{ type: "compaction", status: "failed", trigger: this.trigger, ...tokens }];
+  }
+
   private turnCompleted(turn: Params): Translated {
+    const unfinished = this.unfinishedCompaction();
     if (turn?.status === "failed") {
-      return { events: [...errorLimit(turn.error), { type: "error", message: turn.error?.message ?? "Turn failed." }], finished: true };
+      return { events: [...unfinished, ...errorLimit(turn.error), errorEvent(turn.error, "Turn failed.")], finished: true };
+    }
+    // A turn asked to shorten the conversation did nothing else, so it failed with its compaction.
+    if (unfinished.length && this.trigger === "manual" && turn?.status !== "interrupted") {
+      return { events: [...unfinished, { type: "error", message: "Codex did not shorten the conversation.", code: "cli-failed" }], finished: true };
     }
     const finishReason = turn?.status === "interrupted" ? "cancelled" : "stop";
-    return { events: [{ type: "done", text: this.messages.join("\n\n"), finishReason }], finished: true };
+    return { events: [...unfinished, { type: "done", text: this.messages.join("\n\n"), finishReason }], finished: true };
   }
 }

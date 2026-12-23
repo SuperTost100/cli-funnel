@@ -31,8 +31,13 @@ Runs the real `claude` binary in print mode and reads its stream-json output. Te
 | `result` | `usage`, then `done` (or `error` when `is_error`) |
 | `system` / `notification` with priority `high` or `immediate` | `warning` |
 | A stderr line that starts with `Warning:` or `⚠` | `warning` |
+| `stream_event` / `message_delta` with `usage` | `context` |
+| `system` / `status` with `compacting`, or with `compact_result: "failed"` | `compaction` with `started` or `failed` |
+| `system` / `compact_boundary` | `compaction` with `done` |
 
 `usage` carries `cacheCreationInputTokens` (from `cache_creation_input_tokens`) and `reasoningTokens` (from `output_tokens_details.thinking_tokens`) when they are above zero. The CLI's `input_tokens` leaves out cache reads and writes, so `inputTokens` is the sum of all three, and `outputTokens` already includes the thinking tokens. Usage has no `costUsd`. The CLI reports a list-price estimate, not what a subscription is charged. Subagent messages are dropped. See [Agent callbacks and events](#agent-callbacks-and-events) for `plan`, `file.change` and `question.request`.
+
+A resumed session that shortens its conversation before it answers says so before `init`, so a `compaction` can come before `session`. `post_tokens` counts the messages alone, while `pre_tokens` has the instructions and tools too, so `tokensAfter` is lower than the size the next `context` event gives. The size of the window comes from `modelUsage` in the `result`.
 
 ### Warnings
 

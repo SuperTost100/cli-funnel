@@ -112,6 +112,17 @@ process.stdin.on("data", (d) => {
         else complete(turnId, text + "#" + n + "@" + process.pid);
         break;
       }
+      case "thread/compact/start": {
+        const turnId = "turn-" + ++n;
+        const size = (totalTokens) => send({ method: "thread/tokenUsage/updated", params: { threadId: thread, turnId, tokenUsage: { last: { totalTokens, inputTokens: 0, outputTokens: 0 }, total: { totalTokens: 1, inputTokens: 1 }, modelContextWindow: 200 } } });
+        send({ id: m.id, result: {} });
+        send({ method: "turn/started", params: { threadId: thread, turn: { id: turnId } } });
+        send({ method: "item/started", params: { threadId: thread, item: { type: "contextCompaction", id: "c1" } } });
+        size(30);
+        send({ method: "item/completed", params: { threadId: thread, item: { type: "contextCompaction", id: "c1" } } });
+        send({ method: "turn/completed", params: { threadId: thread, turn: { id: turnId, status: "completed" } } });
+        break;
+      }
       case "turn/steer":
         if (!pending || p.expectedTurnId !== pending.turnId) { send({ id: m.id, error: { code: -32600, message: "no active turn" } }); break; }
         send({ id: m.id, result: { turnId: pending.turnId } });
@@ -470,6 +481,31 @@ describe("codex live sessions", () => {
     expect(methods.filter((m) => m === "thread/start")).toHaveLength(1);
     expect(methods.filter((m) => m === "turn/start")).toHaveLength(2);
     expect(f.sessions()).toMatchObject([{ provider: "codex", sessionId: a.sessionId, steer: true }]);
+  });
+
+  it("shortens the conversation with thread/compact/start on the same app-server", async () => {
+    const f = make({ keepAlive: true });
+    const a = await f.run(codex("one"));
+    const { prompt: _, ...rest } = codex("", { sessionId: a.sessionId });
+    const r = await f.run({ ...rest, compact: true });
+    expect(r).toMatchObject({ text: "", finishReason: "stop", sessionId: a.sessionId, context: { usedTokens: 30, windowTokens: 200 } });
+    expect(r.compactions).toEqual([{ status: "done", trigger: "manual", tokensAfter: 30 }]);
+    // The next turn is an ordinary one, and knows the size from the turn before.
+    const again = await f.run(codex("two", { sessionId: a.sessionId }));
+    expect(again.text).toMatch(/^two#3@/);
+    expect((await f.run({ ...rest, compact: true })).compactions).toEqual([{ status: "done", trigger: "manual", tokensBefore: 30, tokensAfter: 30 }]);
+    expect(spawns()).toHaveLength(1);
+  });
+
+  it("takes no message while it shortens the conversation", async () => {
+    const f = make({ keepAlive: true });
+    const a = await f.run(codex("one"));
+    const { prompt: _, ...rest } = codex("", { sessionId: a.sessionId });
+    const s = f.stream({ ...rest, compact: true });
+    const refused: unknown[] = [];
+    for await (const e of s) if (e.type === "session") refused.push(await f.steer(a.sessionId!, "and more").catch((err: unknown) => err));
+    expect(refused).toEqual([expect.objectContaining({ code: "invalid-selection", message: expect.stringContaining("being shortened") })]);
+    expect(entries().some((e) => e.method === "turn/steer")).toBe(false);
   });
 
   it("steers a running turn with turn/steer", async () => {

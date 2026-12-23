@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000001","model":"claude-haiku-5-5","permissionMode":"default","apiKeySource":"none"}
+{"type":"assistant","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Error: No messages to compact"}]},"parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"Error: No messages to compact","session_id":"00000000-0000-4000-8000-000000000001","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0},"modelUsage":{},"permission_denials":[]}

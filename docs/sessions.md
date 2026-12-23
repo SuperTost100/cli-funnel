@@ -66,7 +66,7 @@ When the model reads the message depends on the provider:
 `steer` resolves once the message is sent. It throws `FunnelError` with code:
 
 - `unsupported` for a funnel without `keepAlive`, for providers other than Codex and Claude Code, and for a Claude Code version that does not report what happens to a queued message;
-- `invalid-selection` when the session has no live process or no turn is running, including a turn that has already reached its result.
+- `invalid-selection` when the session has no live process or no turn is running, including a turn that has already reached its result, or while a run with `compact: true` shortens the conversation.
 
 ## List and close sessions
 
@@ -134,7 +134,7 @@ During a run, a reached limit still arrives as a `limit` event. See [Limits](run
 | `POST /sessions/<id>/steer` | Body `{ "text": "...", "provider": "codex" }`. Adds a message to the running turn. `provider` is optional |
 | `DELETE /sessions/<id>?provider=codex` | Closes the session's process. 404 when it has none |
 
-A steer the session cannot take, such as one with no running turn, answers 400. A session whose provider has no steer answers 409.
+A steer the session cannot take, such as one with no running turn or one while the conversation is being shortened, answers 400. A session whose provider has no steer answers 409.
 
 ```bash
 curl http://127.0.0.1:4747/sessions

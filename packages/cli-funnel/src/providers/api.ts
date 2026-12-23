@@ -3,7 +3,7 @@ import { redactErrors } from "../util/redact.js";
 import { anthropicAdaptive, anthropicEfforts, geminiEfforts, openaiEfforts } from "./efforts.js";
 import { parseArguments } from "../messages.js";
 import { runWithHistory } from "./history.js";
-import { bearer, fetchRetrying, httpAccount, httpCapabilities, httpError, httpTap, jsonHeaders, mergeHeaders, truncated, type RetryOptions } from "./http.js";
+import { apiErrorCode, bearer, fetchRetrying, httpAccount, httpCapabilities, httpError, httpTap, jsonHeaders, mergeHeaders, truncated, type RetryOptions } from "./http.js";
 import {
   anthropicMessages,
   anthropicToolChoice,
@@ -320,7 +320,7 @@ export async function* streamChatCompletions(opts: ChatCompletionsOptions, input
         break;
       }
       const e = JSON.parse(data);
-      if (e.error) return yield { type: "error", message: String(e.error.message ?? e.error), code: "cli-failed" };
+      if (e.error) return yield { type: "error", message: String(e.error.message ?? e.error), code: apiErrorCode(`${e.error.code} ${e.error.message}`) };
       const choice = e.choices?.[0];
       // Servers name the reasoning field differently: vLLM, llama.cpp and LM Studio use reasoning_content, Ollama uses reasoning.
       const reasoning = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;

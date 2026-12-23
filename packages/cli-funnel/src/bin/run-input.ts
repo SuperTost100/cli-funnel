@@ -129,6 +129,7 @@ export async function renderRun(
     if (opts.quiet) continue;
     // A warning does not explain a failed run, so unlike the two above it stays hidden with --quiet.
     if (e.type === "warning") opts.stderr(`\n[warning] ${e.message}\n`);
+    else if (e.type === "compaction" && e.status === "done") opts.stderr("\n[context] The CLI shortened the conversation.\n");
     else if (e.type === "text.delta" && !data) opts.stdout(e.text);
     else if (e.type === "tool.start") opts.stderr(`\n[tool] ${e.name}\n`);
   }

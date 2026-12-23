@@ -113,6 +113,14 @@ export interface Capabilities {
   /** True when the CLI can run the agent's commands in a sandbox for `RunInput.sandbox`. */
   sandbox?: boolean;
   /**
+   * True when the provider emits `context` and `compaction` events. Cursor Agent and Antigravity shorten a long
+   * conversation too, without saying so in the output cli-funnel reads. The HTTP providers never do: a run is one
+   * request there, so its `usage` already says how full the conversation is.
+   */
+  context?: boolean;
+  /** True when the provider takes `RunInput.compact`. */
+  compact?: boolean;
+  /**
    * The `RunInput.folderConfig` values the CLI honours besides `load`. Absent or empty means the CLI loads whatever the
    * working folder carries, and a run that asks for less fails with `unsupported`.
    */
@@ -432,6 +440,17 @@ export type FunnelEvent =
   | ({ type: "file.change" } & FileChange)
   | { type: "usage"; usage: Usage }
   /**
+   * How full the conversation is, after each answer of the model. Needs `capabilities.context`. `usage` counts what a
+   * run spent, so it can pass the window many times over. This is what the next request starts from.
+   */
+  | ({ type: "context" } & ContextUse)
+  /**
+   * The CLI is shortening the conversation: it writes a summary and goes on from that. It happens by itself when the
+   * conversation gets close to the model's window, and on a run with `RunInput.compact`. See `Compaction`. Needs
+   * `capabilities.context`. A subagent's own compactions are not reported.
+   */
+  | ({ type: "compaction" } & Compaction)
+  /**
    * Text a subagent wrote, when the provider's `forwardSubagentText` option is on (Claude Code, Codex, Cursor Agent, Antigravity).
    * `parentId` is the id of the tool call that started the subagent, so it matches the `tool.start` of that call. It is
    * never part of the run's answer text, and it arrives as whole messages, not as deltas.
@@ -454,7 +473,44 @@ export type FunnelEvent =
   | { type: "raw"; provider: ProviderId; source: RawSource; data: unknown }
   /** `timeout` is set when the run hit `RunInput.timeoutMs`. `finishReason` is then "cancelled". */
   | { type: "done"; text: string; finishReason: FinishReason; timeout?: true }
+  /**
+   * `code` is `context-full` when the conversation no longer fits the model's window and the CLI could not shorten it, or
+   * when an API refused the request for its length. Sending the same conversation again fails again: start a new one, or
+   * use a model with a larger window.
+   */
   | { type: "error"; message: string; code?: string };
+
+/** How full a conversation is. */
+export interface ContextUse {
+  /** Tokens the conversation takes now: instructions, tools, messages and the last answer. */
+  usedTokens: number;
+  /**
+   * The model's window in tokens. Claude Code names it at the end of a turn, so the events before the first end leave it
+   * out. A CLI shortens the conversation before the window is full.
+   */
+  windowTokens?: number;
+}
+
+/** One shortening of a conversation. */
+export interface Compaction {
+  /**
+   * `started`, then `done` or `failed`. A `failed` one with trigger `auto` does not end the run: the CLI goes on with
+   * the conversation as it was, and only an `error` event says that the run could not. A run asked for with
+   * `RunInput.compact` ends in an `error` when nothing was shortened.
+   */
+  status: "started" | "done" | "failed";
+  /** `auto` when the CLI decided, `manual` for `RunInput.compact`. */
+  trigger: "auto" | "manual";
+  /** Tokens before it. */
+  tokensBefore?: number;
+  /**
+   * Tokens after it, as the CLI estimates them. Claude Code counts the messages alone here, without its instructions and
+   * tools, while `tokensBefore` has them. The next `context` event has the full number.
+   */
+  tokensAfter?: number;
+  /** Why it failed, in the CLI's own words, when it says. */
+  reason?: string;
+}
 
 /** A saved conversation a provider can list. */
 export interface ThreadInfo {
@@ -604,6 +660,10 @@ export interface RunResult {
   pendingToolCalls?: ToolCall[];
   /** Tool calls the CLI refused because nobody could approve them. */
   deniedActions: string[];
+  /** How full the conversation was at the end, when the provider reports it. */
+  context?: ContextUse;
+  /** The times the CLI shortened the conversation during the run, in order. Present when there are any. */
+  compactions?: Compaction[];
   /** The parsed answer when `responseSchema` was set. Not validated against the schema: do that yourself. */
   structured?: unknown;
   /** Why `structured` is missing when `responseSchema` was set, for example text that is not JSON. */
@@ -677,6 +737,13 @@ export interface RunInput {
   cachedContent?: string;
   /** Continue an earlier conversation. Use the `sessionId` from a previous result. */
   sessionId?: string;
+  /**
+   * Shorten the conversation of `sessionId` now instead of sending a message. The run emits `compaction` events and
+   * ends with `done` and an empty text, or with an `error` when nothing was shortened. It takes no `prompt`, `messages`,
+   * `attachments` or `responseSchema`. It costs one model call that reads the whole conversation. Needs
+   * `capabilities.compact`.
+   */
+  compact?: boolean;
   /**
    * `false` keeps a one-shot run out of the tool's saved history, so a flashcard batch or a grading call does not pile
    * up in the user's account. The run's `sessionId` cannot be resumed, and passing one with `persist: false` fails

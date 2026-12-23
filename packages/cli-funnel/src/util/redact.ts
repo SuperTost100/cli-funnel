@@ -36,6 +36,7 @@ export async function* redactErrors(events: AsyncIterable<FunnelEvent>, secrets:
       if (e.type === "error") yield { ...e, message: redact(e.message, secrets) };
       else if (e.type === "warning") yield { ...e, message: redact(e.message, secrets) };
       else if (e.type === "limit") yield { ...e, detail: redact(e.detail, secrets) };
+      else if (e.type === "compaction" && e.reason) yield { ...e, reason: redact(e.reason, secrets) };
       else if (e.type === "access.reduced" && e.reason) yield { ...e, reason: redact(e.reason, secrets) };
       else yield e;
     }

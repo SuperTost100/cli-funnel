@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A run says when the CLI shortened the conversation, and how full it is.** Claude Code and Codex summarise a long conversation by themselves, and until now a run gave no sign of it. The new `compaction` event marks the start and the end, with the tokens before and after when the CLI gives them, and `context` gives the size of the conversation and of the model's window after each answer. `result.compactions` and `result.context` hold them, and so does a turn of `useRun`. See [Long conversations](docs/run-options.md#long-conversations).
+- **`compact: true` shortens a saved conversation now.** It takes a `sessionId` and no message, on Claude Code (`/compact`) and Codex (`thread/compact/start`). `capabilities.compact` says which providers take it, and the others refuse it with `unsupported`.
+- **A conversation that is too long has its own error code, `context-full`**, on Claude Code, Codex and the Anthropic, OpenAI, Gemini and OpenAI-compatible APIs. Before, the code was the HTTP status, `cli-failed` or nothing, so code that compares it with those values for this error needs a look.
+
+### Fixed
+
+- **Codex `usage` no longer counts a compaction twice.** After a compaction Codex sends its estimate of the shorter conversation in the same notification as a model call's tokens, and cli-funnel added it to the run's total.
+
 ## 1.1.0
 
 This release adds `providerOptions.claude.strictMcp`, which keeps the user's MCP servers out of a run, and fixes the findings of a quality audit on 2026-12-17. One change may affect setups that relied on it: a handler without a token no longer accepts a LAN or tailnet IP address as `Host`. That is a security fix, and the steps under "Migrating from 1.0.0" cover the setups it affects.

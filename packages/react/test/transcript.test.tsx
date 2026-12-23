@@ -83,6 +83,13 @@ describe("applyEvent", () => {
 });
 
 describe("endTurn", () => {
+  it("leaves no compaction running on a turn that was stopped", () => {
+    const done = { status: "done", trigger: "auto" } as const;
+    const turn = fold([{ type: "compaction", ...done }, { type: "compaction", status: "started", trigger: "auto" }]);
+    expect(turn.compactions).toHaveLength(2);
+    expect(endTurn(turn, { aborted: true }).compactions).toEqual([done]);
+  });
+
   it("finishes a running turn", () => {
     expect(endTurn(fold([{ type: "done", text: "", finishReason: "stop" }]))).toMatchObject({ status: "done", finishReason: "stop" });
   });

@@ -174,7 +174,7 @@ export function createHandler(funnel: Funnel, options: HandlerOptions = {}) {
   };
 
   async function run(req: Request): Promise<Response> {
-    const body = (await readBody(req)) as Pick<RunRequest, "prompt" | "messages" | "tools" | "toolChoice" | "sessionId" | "system" | "attachments" | "responseSchema" | "maxOutputTokens" | "providerOptions" | "mcpServers" | "apiKey" | "planTool" | "sandbox" | "folderConfig" | "verbose" | "persist" | "workspaceName"> & {
+    const body = (await readBody(req)) as Pick<RunRequest, "prompt" | "messages" | "tools" | "toolChoice" | "sessionId" | "compact" | "system" | "attachments" | "responseSchema" | "maxOutputTokens" | "providerOptions" | "mcpServers" | "apiKey" | "planTool" | "sandbox" | "folderConfig" | "verbose" | "persist" | "workspaceName"> & {
       selection: Selection;
     };
     // Providers with no access levels (Ollama, API providers) have no machine to protect, so cwd means nothing to them.
@@ -241,6 +241,7 @@ export function createHandler(funnel: Funnel, options: HandlerOptions = {}) {
       responseSchema: body.responseSchema,
       maxOutputTokens: body.maxOutputTokens,
       sessionId: body.sessionId,
+      compact: body.compact,
       signal: tracked.signal,
       timeoutMs: tracked.timeoutMs,
       providerOptions,

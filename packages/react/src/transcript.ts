@@ -1,4 +1,4 @@
-import type { AccessReduced, FileChange, FinishReason, FunnelEvent, Limit, PlanStep, Selection, Usage } from "cli-funnel/client";
+import type { AccessReduced, Compaction, ContextUse, FileChange, FinishReason, FunnelEvent, Limit, PlanStep, Selection, Usage } from "cli-funnel/client";
 
 export interface TurnToolCall {
   id: string;
@@ -32,6 +32,10 @@ export interface Turn {
   plan?: PlanStep[];
   /** Files the agent added, changed or deleted in this turn, in order. */
   fileChanges?: FileChange[];
+  /** How full the conversation is, when the provider reports it. */
+  context?: ContextUse;
+  /** The times the CLI shortened the conversation in this turn, in order. One that is still running has status `started`. */
+  compactions?: Compaction[];
   finishReason?: FinishReason;
   /** Runs waiting ahead of this one while the server holds it for a slot. Cleared when the run starts. */
   queued?: number;
@@ -77,6 +81,16 @@ export function applyEvent(turn: Turn, e: FunnelEvent, now: number = Date.now())
       const { type: _, ...change } = e;
       return { ...turn, fileChanges: [...(turn.fileChanges ?? []), change] };
     }
+    case "context": {
+      const { type: _, ...context } = e;
+      return { ...turn, context };
+    }
+    case "compaction": {
+      const { type: _, ...compaction } = e;
+      // The end of a compaction takes the place of its start.
+      const earlier = (turn.compactions ?? []).filter((c) => c.status !== "started");
+      return { ...turn, compactions: [...earlier, compaction] };
+    }
     case "limit": {
       if (turn.limit) return turn;
       const { type: _, ...limit } = e;
@@ -115,6 +129,7 @@ export function endTurn(turn: Turn, opts: { aborted?: boolean; responseSchema?: 
   let next = turn.queued === undefined ? turn : { ...turn, queued: undefined };
   if (opts.error && next.status !== "error") next = { ...next, status: "error", error: opts.error, finishReason: "error" };
   if (next.status === "running") next = { ...next, status: "done", finishReason: next.finishReason ?? (opts.aborted ? "cancelled" : undefined) };
+  if (next.compactions?.some((c) => c.status === "started")) next = { ...next, compactions: next.compactions.filter((c) => c.status !== "started") };
   if (next.toolCalls.some((c) => c.running)) next = { ...next, toolCalls: next.toolCalls.map((c) => ({ ...c, running: false })) };
   if (opts.responseSchema && next.structured === undefined && (next.finishReason === "stop" || next.finishReason === "length")) {
     try {
