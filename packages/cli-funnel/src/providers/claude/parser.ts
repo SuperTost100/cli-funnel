@@ -404,6 +404,13 @@ function compactionEvents(raw: Obj, track: ClaudeTrack): FunnelEvent[] {
   return [{ type: "compaction", status: "failed", trigger, ...(typeof raw.compact_error === "string" && raw.compact_error ? { reason: raw.compact_error } : {}) }];
 }
 
+/** The end of a compaction that started and never finished, as when the run is cancelled or fails: Claude Code sends no message for it. */
+export function unfinishedCompaction(track: ClaudeTrack): FunnelEvent[] {
+  if (!track.compacting) return [];
+  track.compacting = false;
+  return [{ type: "compaction", status: "failed", trigger: track.manual ? "manual" : "auto" }];
+}
+
 /**
  * The conversation's size after one model call, from the `usage` of its `message_delta`. A call that used server tools
  * has several `iterations`, whose sum counts the conversation more than once, so the last one is read.

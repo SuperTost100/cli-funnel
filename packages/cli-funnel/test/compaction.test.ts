@@ -15,10 +15,10 @@ const lines = (name: string) => readFileSync(new URL(`./fixtures/claude/${name}.
 
 const claude = (extra: Partial<RunInput> = {}): RunInput => ({ selection: { provider: "claude", model: "m", cwd: "/tmp", access: "auto" }, prompt: "x", ...extra });
 
-async function turn(name: string, input: RunInput): Promise<FunnelEvent[]> {
+async function turn(name: string | unknown[], input: RunInput): Promise<FunnelEvent[]> {
   const proc = { write: () => undefined, exited: Promise.resolve(0), stderr: () => "", onStderr: () => () => undefined };
   const from = async function* () {
-    yield* lines(name);
+    yield* typeof name === "string" ? lines(name) : name;
   };
   const events: FunnelEvent[] = [];
   for await (const e of claudeTurn(proc as never, from(), input, {}, { finished: false }, newClaudeTrack())) events.push(e);
@@ -35,6 +35,17 @@ describe("claude", () => {
     ]);
     expect(events.at(-1)).toMatchObject({ type: "done", text: "" });
     expect(userContent(claude({ compact: true }))).toBe("/compact");
+    // Claude Code gives zeros here, though the summary took a model call.
+    expect(events.some((e) => e.type === "usage")).toBe(false);
+  });
+
+  it("ends a compaction that was cut short as failed, before the run's last event", async () => {
+    const failed = { type: "compaction", status: "failed", trigger: "auto" };
+    const [start] = lines("compact");
+    // The process stopped, as after a cancel.
+    expect((await turn([start], claude())).at(-1)).toEqual(failed);
+    const error = { type: "result", subtype: "error_during_execution", is_error: true, result: "Stopped" };
+    expect((await turn([start, error], claude())).slice(-2)).toEqual([failed, expect.objectContaining({ type: "error" })]);
   });
 
   it("fails a run asked to shorten a conversation with nothing to shorten", async () => {
@@ -122,6 +133,25 @@ describe("codex", () => {
     expect(contextUse({ last: { totalTokens: 400 }, total: { totalTokens: 1000 }, modelContextWindow: 1000 })).toEqual({ usedTokens: 1000, windowTokens: 1000 });
     expect(contextUse({ last: { totalTokens: 400 }, total: { totalTokens: 900, inputTokens: 900 }, modelContextWindow: null })).toEqual({ usedTokens: 400 });
     expect(new Translator("t").handle("item/started", { threadId: "other", item: { type: "contextCompaction", id: "c" } }).events).toEqual([]);
+  });
+
+  it("keeps a subagent's compaction apart from the run's own when subagent tools are forwarded", () => {
+    const t = new Translator("t", "/tmp", { tools: true });
+    const all = [
+      ["item/completed", { threadId: "t", item: { type: "subAgentActivity", id: "a", kind: "started", agentThreadId: "sub" } }],
+      item("item/started"),
+      ["item/started", { threadId: "sub", item: { type: "contextCompaction", id: "s" } }],
+      ["item/completed", { threadId: "sub", item: { type: "contextCompaction", id: "s" } }],
+      end({ status: "completed" }),
+    ] as const;
+    const events = all.flatMap(([method, params]) => t.handle(method, params).events);
+    expect(compactions(events).map((e) => e.status)).toEqual(["started", "failed"]);
+  });
+
+  it("gives the size after a compaction that changed nothing, and none when Codex sent none", () => {
+    const same = play([call, item("item/started"), call, item("item/completed")]);
+    expect(compactions(same).at(-1)).toMatchObject({ tokensBefore: 230_000, tokensAfter: 230_000 });
+    expect(compactions(play([call, item("item/started"), item("item/completed")])).at(-1)).not.toHaveProperty("tokensAfter");
   });
 });
 

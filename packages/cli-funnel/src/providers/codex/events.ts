@@ -167,6 +167,8 @@ export class Translator {
   private limitReported = false;
   /** Tokens before the compaction that is running. */
   private compacting: { tokensBefore?: number } | undefined;
+  /** Whether Codex sent the conversation's size since that compaction started. */
+  private sized = false;
   /** Subagent threads by thread id. Their notifications carry their own thread id. */
   private readonly subagents = new Map<string, Subagent>();
 
@@ -203,6 +205,7 @@ export class Translator {
         const l = p.tokenUsage?.last;
         if (!l) return { events: [] };
         this.context = contextUse(p.tokenUsage);
+        this.sized = true;
         const context: FunnelEvent[] = this.context ? [{ type: "context", ...this.context }] : [];
         // Not a model call, so it is not usage.
         if (isEstimate(l)) return { events: context };
@@ -243,6 +246,8 @@ export class Translator {
   private fromSubagent(method: string, p: Params): FunnelEvent[] {
     const sub = this.subagents.get(p.threadId);
     if (!sub || (method !== "item/started" && method !== "item/completed")) return [];
+    // itemStarted and itemCompleted would take it for this thread's.
+    if (p.item?.type === "contextCompaction") return [];
     const tag = <E extends FunnelEvent>(e: E): E => ({ ...e, parentId: sub.parentId, ...(sub.agent ? { agent: sub.agent } : {}) });
     // A subagent can start subagents of its own. itemStarted and itemCompleted note them, and without tool events
     // they are noted here, so text forwarding alone still follows them.
@@ -279,6 +284,7 @@ export class Translator {
     this.trackSubagent(item);
     switch (item?.type) {
       case "contextCompaction":
+        this.sized = false;
         this.compacting = this.context ? { tokensBefore: this.context.usedTokens } : {};
         return [{ type: "compaction", status: "started", trigger: this.trigger, ...this.compacting }];
       case "commandExecution":
@@ -311,10 +317,10 @@ export class Translator {
       case "contextCompaction": {
         // Codex sends the new size just before the item ends.
         const { tokensBefore } = this.compacting ?? {};
-        const after = this.context?.usedTokens;
+        const after = this.sized ? this.context?.usedTokens : undefined;
         this.compacting = undefined;
         const tokens = tokensBefore === undefined ? {} : { tokensBefore };
-        return [{ type: "compaction", status: "done", trigger: this.trigger, ...tokens, ...(after !== undefined && after !== tokensBefore ? { tokensAfter: after } : {}) }];
+        return [{ type: "compaction", status: "done", trigger: this.trigger, ...tokens, ...(after !== undefined ? { tokensAfter: after } : {}) }];
       }
       case "agentMessage":
         // Only the final answer, or a message from an older Codex that sets no phase, is result text. Commentary

@@ -129,6 +129,7 @@ export function endTurn(turn: Turn, opts: { aborted?: boolean; responseSchema?: 
   let next = turn.queued === undefined ? turn : { ...turn, queued: undefined };
   if (opts.error && next.status !== "error") next = { ...next, status: "error", error: opts.error, finishReason: "error" };
   if (next.status === "running") next = { ...next, status: "done", finishReason: next.finishReason ?? (opts.aborted ? "cancelled" : undefined) };
+  if (next.compactions?.some((c) => c.status === "started")) next = { ...next, compactions: next.compactions.filter((c) => c.status !== "started") };
   if (next.toolCalls.some((c) => c.running)) next = { ...next, toolCalls: next.toolCalls.map((c) => ({ ...c, running: false })) };
   if (opts.responseSchema && next.structured === undefined && (next.finishReason === "stop" || next.finishReason === "length")) {
     try {

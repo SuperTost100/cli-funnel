@@ -35,6 +35,8 @@ interface Entry {
   /** The key a later turn took over while this one was running (see `register`). `close` with that key stops it too. */
   displaced?: string;
   busy: boolean;
+  /** The running turn only shortens the conversation. */
+  compacting?: boolean;
   lastUsed: number;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -135,6 +137,7 @@ export class SessionPool {
       this.entries.add(entry);
     }
     entry.busy = true;
+    entry.compacting = input.compact === true;
     entry.lastUsed = Date.now();
     clearTimeout(entry.timer);
 
@@ -162,6 +165,8 @@ export class SessionPool {
     if (!entry) throw new FunnelError(`No live session ${sessionId}. Turn on sessions.keepAlive and run a turn first.`, "invalid-selection");
     if (!entry.live.steer) throw new FunnelError(`${entry.provider} cannot add a message to a running turn.`, "unsupported");
     if (!entry.busy) throw new FunnelError(`No turn is running in session ${sessionId}.`, "invalid-selection");
+    // Claude Code would answer the message in the same run, whose result only says whether the conversation got shorter.
+    if (entry.compacting) throw new FunnelError(`Session ${sessionId} is being shortened and takes no message now. Send it as the next turn.`, "invalid-selection");
     await entry.live.steer(text);
   }
 

@@ -76,7 +76,9 @@ To shorten a conversation now, run with `compact: true` and its `sessionId`:
 const { compactions } = await funnel.run({ selection, sessionId, compact: true });
 ```
 
-The run takes no `prompt`, `messages`, `attachments` or `responseSchema`, and it costs a model call that reads the whole conversation. It keeps the session id, and fails when nothing was shortened. Cancel it, queue it and set a deadline as for any run.
+The run takes no `prompt`, `messages`, `attachments` or `responseSchema`, and it costs a model call that reads the whole conversation. It keeps the session id, and fails when nothing was shortened. Cancel it, queue it and set a deadline as for any run. `funnel.steer` is refused while it runs. With `providerOptions.claude.forkSession` the short conversation is the fork's, under the new session id, and the one it forks from stays as long as it was.
+
+Claude Code does not say how many tokens the summary took, so `usage` is missing from such a run.
 
 | Provider | `context` and `compaction` | `compact` | `context-full` |
 |---|---|---|---|

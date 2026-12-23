@@ -493,8 +493,19 @@ describe("codex live sessions", () => {
     // The next turn is an ordinary one, and knows the size from the turn before.
     const again = await f.run(codex("two", { sessionId: a.sessionId }));
     expect(again.text).toMatch(/^two#3@/);
-    expect((await f.run({ ...rest, compact: true })).compactions).toEqual([{ status: "done", trigger: "manual", tokensBefore: 30 }]);
+    expect((await f.run({ ...rest, compact: true })).compactions).toEqual([{ status: "done", trigger: "manual", tokensBefore: 30, tokensAfter: 30 }]);
     expect(spawns()).toHaveLength(1);
+  });
+
+  it("takes no message while it shortens the conversation", async () => {
+    const f = make({ keepAlive: true });
+    const a = await f.run(codex("one"));
+    const { prompt: _, ...rest } = codex("", { sessionId: a.sessionId });
+    const s = f.stream({ ...rest, compact: true });
+    const refused: unknown[] = [];
+    for await (const e of s) if (e.type === "session") refused.push(await f.steer(a.sessionId!, "and more").catch((err: unknown) => err));
+    expect(refused).toEqual([expect.objectContaining({ code: "invalid-selection", message: expect.stringContaining("being shortened") })]);
+    expect(entries().some((e) => e.method === "turn/steer")).toBe(false);
   });
 
   it("steers a running turn with turn/steer", async () => {
