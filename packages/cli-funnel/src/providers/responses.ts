@@ -1,6 +1,6 @@
 import { parseArguments, pendingMessages, runMessages } from "../messages.js";
 import { readSSE } from "../util/sse.js";
-import { fetchRetrying, httpError, httpTap, jsonHeaders, truncated, type RetryOptions } from "./http.js";
+import { apiErrorCode, fetchRetrying, httpError, httpTap, jsonHeaders, truncated, type RetryOptions } from "./http.js";
 import { responsesInput, responsesToolChoice, responsesTools } from "./wire.js";
 import type { FinishReason, FunnelEvent, RunInput, Usage } from "../types.js";
 import { joinUrl } from "../util/url.js";
@@ -111,10 +111,10 @@ export function responsesEvents() {
         }
         case "response.failed":
           state.finished = true;
-          return [{ type: "error", message: String(e.response?.error?.message ?? "The response failed."), code: "cli-failed" }];
+          return [{ type: "error", message: String(e.response?.error?.message ?? "The response failed."), code: apiErrorCode(`${e.response?.error?.code} ${e.response?.error?.message}`) }];
         case "error":
           state.finished = true;
-          return [{ type: "error", message: String(e.message ?? e.error?.message ?? "API error"), code: "cli-failed" }];
+          return [{ type: "error", message: String(e.message ?? e.error?.message ?? "API error"), code: apiErrorCode(`${e.code ?? e.error?.code} ${e.message ?? e.error?.message}`) }];
         default:
           return [];
       }

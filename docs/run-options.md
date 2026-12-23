@@ -61,6 +61,36 @@ Thinking text arrives as `reasoning.delta` events. The Anthropic API returns it 
 
 `sessionId` continues an earlier conversation. Each turn starts a new CLI process unless the funnel keeps processes alive. See [Live sessions](sessions.md), which also covers forking a session and listing Codex threads.
 
+## Long conversations
+
+A CLI shortens ("compacts") a conversation that gets close to the model's window: it writes a summary and goes on from that. Details from early on can be lost then, so an app may want to show when it happened. Claude Code and Codex report it, and they have `capabilities.context` and `capabilities.compact`.
+
+- `{ type: "context", usedTokens, windowTokens? }` says how full the conversation is after each answer of the model. `result.context` holds the last one. It is not the same as `usage`, which adds up every model call of the run. Claude Code names the window at the end of a turn, so the events before that leave `windowTokens` out, unless a live session already knows it.
+- `{ type: "compaction", status, trigger, tokensBefore?, tokensAfter?, reason? }` comes once with `status: "started"` and once with `done` or `failed`. `trigger` is `auto` when the CLI decided and `manual` when the run asked. `result.compactions` lists the ends.
+
+A `failed` automatic compaction does not mean the run failed. Claude Code tries one, finds nothing worth cutting (`reason: "too_few_groups"`), and goes on with the conversation as it was. When the conversation really cannot continue, the run ends in an `error` with code `context-full`.
+
+To shorten a conversation now, run with `compact: true` and its `sessionId`:
+
+```ts
+const { compactions } = await funnel.run({ selection, sessionId, compact: true });
+```
+
+The run takes no `prompt`, `messages`, `attachments` or `responseSchema`, and it costs a model call that reads the whole conversation. It keeps the session id, and fails when nothing was shortened. Cancel it, queue it and set a deadline as for any run.
+
+| Provider | `context` and `compaction` | `compact` | `context-full` |
+|---|---|---|---|
+| Claude Code | yes | `/compact` | the turn's `terminal_reason` is `prompt_too_long`, `blocking_limit` or `rapid_refill_breaker` |
+| Codex | yes | `thread/compact/start` | the error kind is `contextWindowExceeded` |
+| Cursor Agent | no: its output has no message for it | no | no |
+| Antigravity | no | no | no |
+| Anthropic, OpenAI and Gemini APIs, OpenAI-compatible servers | no: nothing is shortened, and a run is one request, so `usage` says how full the conversation is | no | the API's answer says the request is too long |
+| Ollama | no | no | no: the server cuts the conversation without an error |
+
+Antigravity has a `/compact` command of its own. cli-funnel does not use it yet, because it has not been checked against a real run.
+
+What survives differs. The instructions in `system` are sent again after a compaction on both CLIs. Codex 0.166 also keeps the newest messages as they were written, up to a budget of tokens, next to the summary. Claude Code writes the earlier messages into the summary and keeps only the latest ones as they were.
+
 ## Runs that are not saved
 
 A flashcard batch or a grading call has no use for a saved conversation, and every saved one stays in the user's account history. `persist: false` keeps a one-shot run out of it:

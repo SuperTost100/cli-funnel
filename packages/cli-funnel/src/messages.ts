@@ -93,6 +93,14 @@ export function renderMessages(messages: Message[], resumed: boolean): string {
  * The attachments are the images of the messages a CLI is sent: the new ones on resume, else the last user message.
  */
 export function toRunInput(req: RunRequest): RunInput {
+  if (req.compact !== undefined && typeof req.compact !== "boolean") throw invalid("compact must be true or false.");
+  if (req.compact) {
+    if (!req.sessionId) throw invalid("compact shortens a saved conversation, so it needs a sessionId.");
+    if (req.prompt || req.messages || req.attachments?.length || req.responseSchema) {
+      throw invalid("compact sends no message. Leave out prompt, messages, attachments and responseSchema.");
+    }
+    return { ...req, prompt: "" };
+  }
   if (req.messages === undefined) {
     if (typeof req.prompt !== "string") throw invalid("Pass prompt or messages.");
     return req as RunInput;

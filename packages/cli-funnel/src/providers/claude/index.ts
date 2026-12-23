@@ -60,6 +60,8 @@ const capabilities: Capabilities = {
   fileChanges: true,
   questions: true,
   sandbox: true,
+  context: true,
+  compact: true,
   folderConfig: ["instructions", "ignore"],
   folderConfigMinVersion: FOLDER_CONFIG_MIN,
 };
@@ -275,6 +277,7 @@ export const forwardsSubagents = (input: RunInput): ForwardSubagents => ({
 
 /** Plain text, or content blocks when images are attached. Same block shape as the Messages API. */
 export function userContent(input: RunInput): string | unknown[] {
+  if (input.compact) return "/compact";
   if (!input.attachments?.length) return input.prompt;
   return [
     ...input.attachments.map((a) => ({ type: "image", source: { type: "base64", media_type: a.mediaType, data: a.data } })),
@@ -365,6 +368,9 @@ export async function* claudeTurn(
   const warnings = (final = false): FunnelEvent[] =>
     (final ? track.notices.take() : track.notices.takeComplete()).map((message) => ({ type: "warning", message }));
   let started = false;
+  track.manual = input.compact === true;
+  track.compacting = false;
+  let compacted = false;
   // What earlier results of this funnel turn left to report, while a steer message runs as a turn of its own.
   let held: { done?: Extract<FunnelEvent, { type: "done" }>; usage?: Usage; denied: boolean } = { denied: false };
   const heldUsage = function* (): Generator<FunnelEvent> {
@@ -415,6 +421,11 @@ export async function* claudeTurn(
           // The kind of a file change depends on whether the file was there before the tool ran.
           const path = editPath(e.name, e.input, cwd);
           if (path) track.edits.set(e.id, { path, existed: existsSync(path) });
+        }
+        if (e.type === "compaction" && e.status === "done") compacted = true;
+        // With nothing to shorten, `/compact` answers with a sentence and a successful result.
+        if (e.type === "done" && input.compact && !compacted && !more) {
+          e = { type: "error", message: e.text || "Claude Code did not shorten the conversation.", code: "cli-failed" };
         }
         if (more && e.type === "usage") {
           held.usage = addUsage(held.usage, e.usage);

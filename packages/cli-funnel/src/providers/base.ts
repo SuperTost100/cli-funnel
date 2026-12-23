@@ -351,6 +351,16 @@ export function createRunFolder(input: RunInput): RunFolder {
         case "usage":
           result.usage = e.usage;
           break;
+        case "context": {
+          const { type: _, ...context } = e;
+          result.context = context;
+          break;
+        }
+        case "compaction": {
+          const { type: _, ...compaction } = e;
+          if (e.status !== "started") (result.compactions ??= []).push(compaction);
+          break;
+        }
         case "limit": {
           const { type: _, ...limit } = e;
           result.limit ??= limit;

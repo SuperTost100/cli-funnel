@@ -131,6 +131,16 @@ const MAX_ERROR_BODY = 2000;
 export const redirectMessage = (label: string, status: number): string =>
   `${label} answered ${status}, a redirect. Redirects are not followed. Set the base URL to the final address.`;
 
+/**
+ * What the vendors say when a request is longer than the model's window. OpenAI and most compatible servers send the code
+ * `context_length_exceeded`, llama.cpp the type `exceed_context_size_error`. Anthropic and Gemini have no code for it,
+ * so their sentences are matched. Ollama cuts the conversation without an error.
+ */
+const CONTEXT_FULL = /context_length_exceeded|exceed_context_size_error|maximum context length|prompt is too long|exceed context limit|input token count.{0,40}exceeds the maximum/i;
+
+/** The `code` of an API error: `context-full` when the conversation is too long, else `cli-failed`. `error` is the body or its parts. */
+export const apiErrorCode = (error: string): "context-full" | "cli-failed" => (CONTEXT_FULL.test(error) ? "context-full" : "cli-failed");
+
 /** A failed response as events: a `limit` first when the API answered 429, then the error. */
 export async function* httpError(label: string, res: Response): AsyncGenerator<FunnelEvent> {
   if (res.status >= 300 && res.status < 400) {
@@ -140,7 +150,9 @@ export async function* httpError(label: string, res: Response): AsyncGenerator<F
   const body = await res.text();
   const limit = parseHttpLimit(res.status, res.headers, body);
   if (limit) yield limit;
-  yield { type: "error", message: `${label} ${res.status}: ${body.slice(0, MAX_ERROR_BODY)}`, code: "cli-failed" };
+  // A request that is too long is a 400 or a 413. Other statuses can quote the user's text.
+  const code = res.status === 400 || res.status === 413 ? apiErrorCode(body.slice(0, MAX_ERROR_BODY)) : "cli-failed";
+  yield { type: "error", message: `${label} ${res.status}: ${body.slice(0, MAX_ERROR_BODY)}`, code };
 }
 
 /** The stream ended without the vendor's own end marker, so the answer may be cut off. */

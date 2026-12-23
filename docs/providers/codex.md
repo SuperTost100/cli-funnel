@@ -34,6 +34,14 @@ Protocol flow:
 
 Usage has no cost figure. `inputTokens` includes cached tokens, as Codex reports them. When Codex wrote tokens to the prompt cache (`cacheWriteInputTokens`), `cacheCreationInputTokens` has their sum. Codex counts them in `inputTokens` too, as the Responses API does with `cache_write_tokens`. The field is unset when no call wrote any.
 
+## Compaction
+
+`thread/tokenUsage/updated` gives both `usage` and `context`: `last.totalTokens` is what the conversation takes now, and `modelContextWindow` is the window. After a compaction Codex sends the same notification with its own estimate of the shorter conversation, a total without parts, which becomes `context` and is not counted as `usage`.
+
+The `contextCompaction` item becomes `compaction`. Codex sends nothing when a compaction it started fails, so the funnel reports `failed` when the turn ends first. The deprecated `thread/compacted` notification is ignored, because newer versions send the item instead. A run with `compact: true` sends `thread/compact/start`, which starts a turn of its own that cannot be steered.
+
+These messages were checked against the types and the source of 0.166.0, not against a recorded run.
+
 ## Warnings
 
 Four notifications become `warning` events: `configWarning` and `deprecationNotice`, which send a summary and optional details, and `warning` and `guardianWarning`, which send a message. The text is the summary followed by the details, or the message. They are not errors and the run goes on. `result.warnings` lists them in order.

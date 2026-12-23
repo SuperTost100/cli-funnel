@@ -33,6 +33,15 @@ export interface ClaudeTrack {
   taskCalls: Map<string, { name: string; input: Obj }>;
   /** Forwarded subagent tool calls in this turn, by tool use id, so a denial in the `result` keeps their parent. */
   subagentCalls: Map<string, Subagent>;
+  /** Set while a run with `RunInput.compact` goes on, for the `trigger` of its compaction. */
+  manual: boolean;
+  /** Set between the start and the end of a compaction. */
+  compacting: boolean;
+  /** The model of the main conversation's last answer and the size of its window, once a `result` named it. */
+  model?: string;
+  windowTokens?: number;
+  /** The last `context` reported, so the end of a turn repeats it only to add the window. */
+  usedTokens?: number;
   /** The warnings the process printed on stderr and no turn has reported yet. The caller feeds it the stderr lines. */
   notices: StderrWarnings;
 }
@@ -56,6 +65,8 @@ export const newClaudeTrack = (): ClaudeTrack => ({
   tasks: [],
   taskCalls: new Map(),
   subagentCalls: new Map(),
+  manual: false,
+  compacting: false,
   notices: new StderrWarnings(),
 });
 
@@ -285,8 +296,12 @@ export function parseClaudeMessage(raw: unknown, forward: ForwardSubagents = {},
     return urgent && typeof raw.text === "string" && raw.text ? [{ type: "warning", message: raw.text }] : [];
   }
 
+  if (type === "system" && (raw.subtype === "status" || raw.subtype === "compact_boundary")) return compactionEvents(raw, track);
+
   // Subagent traffic carries a parent id. The main thread is surfaced as it is, the subagents' messages only on request.
   if (raw.parent_tool_use_id) return forward.text || forward.tools ? subagentEvents(raw, forward, track) : [];
+
+  if (type === "stream_event" && isObj(raw.event) && raw.event.type === "message_delta") return contextEvent(raw.event.usage, track);
 
   if (type === "stream_event" && isObj(raw.event) && raw.event.type === "content_block_delta" && isObj(raw.event.delta)) {
     const d = raw.event.delta;
@@ -297,6 +312,8 @@ export function parseClaudeMessage(raw: unknown, forward: ForwardSubagents = {},
 
   // Text and thinking arrive as deltas. Complete assistant messages are only used for tool calls.
   if (type === "assistant" && isObj(raw.message) && Array.isArray(raw.message.content)) {
+    // Claude Code writes some messages itself, with the model `<synthetic>`.
+    if (typeof raw.message.model === "string" && !raw.message.model.startsWith("<")) track.model = raw.message.model;
     return raw.message.content.flatMap((b): FunnelEvent[] => {
       if (!isObj(b) || b.type !== "tool_use" || typeof b.id !== "string") return [];
       const start: FunnelEvent = { type: "tool.start", id: b.id, name: String(b.name), input: b.input };
@@ -332,7 +349,7 @@ export function parseClaudeMessage(raw: unknown, forward: ForwardSubagents = {},
   }
 
   if (type === "result") {
-    const events = [...settleEdits(raw, track), ...parseResult(raw, track)];
+    const events = [...settleEdits(raw, track), ...windowEvent(raw, track), ...parseResult(raw, track)];
     track.subagentCalls.clear();
     return events;
   }
@@ -355,6 +372,67 @@ function settleEdits(r: Obj, track: ClaudeTrack): FunnelEvent[] {
   track.declined.clear();
   return events;
 }
+
+/**
+ * A compaction from its messages. `status: "compacting"` starts it. A `status` with `compact_result: "failed"` ends it
+ * without a change, and `compact_boundary` ends it with the token counts. A resumed session that shortens its
+ * conversation before it answers sends the start before `init`, so this event can come before `session`.
+ */
+function compactionEvents(raw: Obj, track: ClaudeTrack): FunnelEvent[] {
+  const trigger = track.manual ? "manual" : "auto";
+  if (raw.subtype === "compact_boundary") {
+    const meta = isObj(raw.compact_metadata) ? raw.compact_metadata : {};
+    track.compacting = false;
+    return [
+      {
+        type: "compaction",
+        status: "done",
+        trigger: meta.trigger === "manual" || meta.trigger === "auto" ? meta.trigger : trigger,
+        ...(typeof meta.pre_tokens === "number" ? { tokensBefore: meta.pre_tokens } : {}),
+        ...(typeof meta.post_tokens === "number" ? { tokensAfter: meta.post_tokens } : {}),
+      },
+    ];
+  }
+  if (raw.status === "compacting") {
+    // The status can repeat while the summary is written.
+    if (track.compacting) return [];
+    track.compacting = true;
+    return [{ type: "compaction", status: "started", trigger }];
+  }
+  if (raw.compact_result !== "failed") return [];
+  track.compacting = false;
+  return [{ type: "compaction", status: "failed", trigger, ...(typeof raw.compact_error === "string" && raw.compact_error ? { reason: raw.compact_error } : {}) }];
+}
+
+/**
+ * The conversation's size after one model call, from the `usage` of its `message_delta`. A call that used server tools
+ * has several `iterations`, whose sum counts the conversation more than once, so the last one is read.
+ */
+function contextEvent(usage: unknown, track: ClaudeTrack): FunnelEvent[] {
+  if (!isObj(usage)) return [];
+  const last = Array.isArray(usage.iterations) ? usage.iterations.filter(isObj).at(-1) : undefined;
+  const u = last ?? usage;
+  const usedTokens = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) + num(u.output_tokens);
+  if (!usedTokens) return [];
+  track.usedTokens = usedTokens;
+  return [{ type: "context", usedTokens, ...(track.windowTokens ? { windowTokens: track.windowTokens } : {}) }];
+}
+
+/** Reads the window of the conversation's model from a `result`, and repeats the last `context` when it was not known. */
+function windowEvent(r: Obj, track: ClaudeTrack): FunnelEvent[] {
+  const models = isObj(r.modelUsage) ? r.modelUsage : {};
+  const entry = track.model === undefined ? undefined : (models[track.model] ?? Object.values(models).find((m) => isObj(m) && m.canonicalModel === track.model));
+  const windowTokens = isObj(entry) ? num(entry.contextWindow) : 0;
+  if (!windowTokens || windowTokens === track.windowTokens) return [];
+  track.windowTokens = windowTokens;
+  return track.usedTokens ? [{ type: "context", usedTokens: track.usedTokens, windowTokens }] : [];
+}
+
+/**
+ * The `terminal_reason` of a turn that ended because the conversation does not fit: the API refused it, Claude Code did not
+ * send it because it was past the limit, or it filled up again right after each compaction.
+ */
+const CONTEXT_FULL = new Set<unknown>(["prompt_too_long", "blocking_limit", "rapid_refill_breaker"]);
 
 /** Names of Claude's subscription windows, for the limit's detail text. */
 const WINDOWS: Record<string, string> = {
@@ -414,7 +492,8 @@ function parseResult(r: Obj, track: ClaudeTrack): FunnelEvent[] {
   const text = typeof r.result === "string" ? r.result : "";
   if (r.is_error === true || (typeof r.subtype === "string" && r.subtype.startsWith("error"))) {
     const status = r.api_error_status;
-    const error: FunnelEvent = { type: "error", message: text || `Claude Code failed (${String(r.subtype)}).`, code: status ? String(status) : undefined };
+    const code = CONTEXT_FULL.has(r.terminal_reason) ? "context-full" : status ? String(status) : undefined;
+    const error: FunnelEvent = { type: "error", message: text || `Claude Code failed (${String(r.subtype)}).`, code };
     if (status !== 429) return [error];
     // A 429 is a limit. Running out of usage credits does not clear by waiting.
     const quota = /credit/i.test(String(r.api_error_code ?? ""));

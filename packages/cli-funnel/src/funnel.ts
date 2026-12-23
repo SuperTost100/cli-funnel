@@ -208,6 +208,7 @@ export function createFunnel(options: FunnelOptions = {}) {
     if (input.sandbox && p.capabilities.access.length > 0 && !p.capabilities.sandbox) {
       throw new FunnelError(`${p.displayName} cannot run the agent's commands in a sandbox.`, "unsupported");
     }
+    if (input.compact && !p.capabilities.compact) throw new FunnelError(`${p.displayName} cannot shorten a conversation on request.`, "unsupported");
     checkFolderConfig(input.folderConfig, p, install);
     if (input.persist !== undefined && typeof input.persist !== "boolean") throw new FunnelError("persist must be true or false.", "invalid-selection");
     if (input.persist === false) {

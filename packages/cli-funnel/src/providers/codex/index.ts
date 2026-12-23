@@ -81,6 +81,8 @@ export const codexProvider: Provider = {
     fileChanges: true,
     questions: true,
     sandbox: true,
+    context: true,
+    compact: true,
     folderConfig: ["ignore"],
     folderConfigMinVersion: FOLDER_CONFIG_MIN,
   },

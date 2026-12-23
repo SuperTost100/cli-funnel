@@ -1,4 +1,4 @@
-import { FunnelError, type AccessReduced, type ApprovalDecision, type ApprovalRequest, type FunnelEvent, type LiveSession, type RunInput } from "../../types.js";
+import { FunnelError, type AccessReduced, type ApprovalDecision, type ApprovalRequest, type ContextUse, type FunnelEvent, type LiveSession, type RunInput } from "../../types.js";
 import { requireMachine } from "../../selection.js";
 import { Channel } from "../../util/channel.js";
 import { spawnStream } from "../../util/process.js";
@@ -7,7 +7,7 @@ import { askApproval, askQuestion, findBinary, rawEvent, SETTLE_MS, stderrTail }
 import { configWritableRoots, planAccess, sandboxFor, startedAccess } from "./access.js";
 import { denyNote, effectiveReply, isQuestion, toApprovalRequest, toQuestionReply, toQuestionRequest, toReply, type Reply, type ServerRequest } from "./approvals.js";
 import { authKind } from "./auth.js";
-import { isOwnFeatureWarning, Translator, warningText } from "./events.js";
+import { contextUse, isOwnFeatureWarning, Translator, warningText } from "./events.js";
 import { BINARY, INITIALIZE_PARAMS } from "./index.js";
 import { agentConfig, codexForward, noneServers, threadOptions } from "./options.js";
 import { RpcClient } from "./rpc.js";
@@ -206,6 +206,8 @@ export async function openCodexSession(first: RunInput): Promise<LiveSession> {
   let exited = false;
   let closed = false;
   let current: Turn | undefined;
+  /** The conversation's size as last reported, kept across turns. Codex sends it for a resumed thread before a turn starts. */
+  let context: ContextUse | undefined;
   /** `configWarning` summaries. They arrive before the `thread/start` answer, and `startedAccess` quotes them. */
   const warnings: string[] = [];
   /** Set when the thread started with less access than asked. Every turn reports it after `session`. */
@@ -274,6 +276,7 @@ export async function openCodexSession(first: RunInput): Promise<LiveSession> {
       // Before the checks below: a warning is not tied to this turn or this thread.
       const warning = warningText(method, params);
       if (warning && !isOwnFeatureWarning(warning, ownFeatures)) warn(warning);
+      if (method === "thread/tokenUsage/updated" && params?.threadId === (threadId ?? first.sessionId)) context = contextUse(params.tokenUsage) ?? context;
       const t = current;
       if (!t || t.finished) return;
       if (method === "turn/started" && params?.threadId === threadId && params.turn?.id) t.setTurnId(params.turn.id);
@@ -434,9 +437,10 @@ export async function openCodexSession(first: RunInput): Promise<LiveSession> {
       try {
         const id = await ready;
         if (t.finished) return;
-        t.translator = new Translator(id, cwd, forward);
+        t.translator = new Translator(id, cwd, forward, context, input.compact ? "manual" : "auto");
         t.session = () => ({ type: "session", sessionId: id, model, ...(auth ? { auth } : {}) });
-        const turnStart = rpc.request("turn/start", turnParams(input, id));
+        // A compaction is a turn too. Its id comes with `turn/started`, since the answer is empty.
+        const turnStart = input.compact ? rpc.request("thread/compact/start", { threadId: id }) : rpc.request("turn/start", turnParams(input, id));
         turnStart.catch(() => undefined);
         await authRead;
         open(t);
