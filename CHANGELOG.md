@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
+
+This release follows a conversation as it fills the model's window: a run says when the CLI summarised it, how full it is, and can have it summarised on request. An error for a conversation that is too long now has its own code, which may need a change where you compare codes.
 
 ### Added
 
