@@ -15,7 +15,8 @@ Claude's model list now comes from Claude Code, so a new Claude model shows up w
 
 ### Fixed
 
-- **The offline lists for Codex and Antigravity match what the CLIs list today**, with GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol and Gemini Neon. They are used only when the CLI cannot list its models.
+- **The offline lists for Codex and Antigravity match what the CLIs list today**, with GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol and Gemini Neon. Codex uses its file only when the CLI cannot list its models. For Antigravity, models that only the file has also follow the CLI's own.
+- **A sign-in or sign-out through the funnel refreshes the model list at once.** The list from before could stay for up to 60 seconds, and a CLI can list other models once it is signed in.
 
 ## 1.2.0
 

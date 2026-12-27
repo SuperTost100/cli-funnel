@@ -671,16 +671,25 @@ async function controlRequest(name: string, request: Record<string, unknown>, op
 export const readUsage = async (options: ProcessOptions = {}, timeoutMs = USAGE_TIMEOUT_MS): Promise<RateLimits> =>
   parseUsage(await controlRequest("usage", { subtype: "get_usage", skip_behaviors: true }, options, timeoutMs));
 
+/** The last answer with models in it, and the binary that gave it. */
+let lastAnswer: { bin: string | undefined; response: unknown } | undefined;
+
 /**
  * The models the installed CLI offers, from its answer to `initialize`, with the manifest's entries it does not name
- * after them. Signed out, the CLI names only the newest model of each family. Without an answer, the manifest alone.
+ * after them. Signed out, the CLI names only the newest model of each family. A CLI that does not answer this time
+ * keeps the models it named before, so one slow start does not refuse a model that was just picked. If it never
+ * answered, the list is the manifest alone.
  */
 export async function readModels(ctx?: ProviderContext, timeoutMs = MODELS_TIMEOUT_MS): Promise<ModelInfo[]> {
-  const [live, manifest] = await Promise.all([
+  const bin = findBinary(BIN);
+  const [response, manifest] = await Promise.all([
     controlRequest("model list", { subtype: "initialize" }, {}, timeoutMs).catch(() => undefined),
     manifestModels("claude", ctx?.manifestUrl, claudeProvider.detect().then((i) => i.version)),
   ]);
-  return mergeModels(parseModels(live, manifest), manifest);
+  const live = parseModels(response, manifest);
+  if (live.length) lastAnswer = { bin, response };
+  else if (lastAnswer?.bin === bin) live.push(...parseModels(lastAnswer?.response, manifest));
+  return mergeModels(live, manifest);
 }
 
 export const claudeProvider: Provider = {

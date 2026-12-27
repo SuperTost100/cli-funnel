@@ -312,10 +312,23 @@ export function createFunnel(options: FunnelOptions = {}) {
     /** Drops the cached installation and model list of one provider, or of all. The next call looks again. */
     refresh,
     authStatus: async (id: ProviderId): Promise<AuthStatus> => provider(id).authStatus(),
-    login: (id: ProviderId, opts?: { signal?: AbortSignal; device?: boolean }): LoginSession => provider(id).login(opts),
+    login: (id: ProviderId, opts?: { signal?: AbortSignal; device?: boolean }): LoginSession => {
+      const session = provider(id).login(opts);
+      return {
+        sendCode: (code) => session.sendCode(code),
+        cancel: () => session.cancel(),
+        async *[Symbol.asyncIterator]() {
+          for await (const event of session) {
+            // A CLI can list other models once it is signed in.
+            if (event.type === "done") refresh(id);
+            yield event;
+          }
+        },
+      };
+    },
     async logout(id: ProviderId): Promise<void> {
       const p = provider(id);
-      await p.logout();
+      await p.logout().finally(() => refresh(id));
       // A CLI can exit 0 and still keep the account, so ask it again before reporting success.
       if ((await p.authStatus()).loggedIn) throw new FunnelError(`${p.displayName} still reports a signed-in account after logout.`, "cli-failed");
     },

@@ -90,6 +90,14 @@ describe("claude models (fake CLI)", () => {
     }
   });
 
+  it("keeps the models the CLI named before when it does not answer this time", async () => {
+    expect((await readModels()).map((m) => m.id)).toContain("claude-opus-4-8");
+    process.env.FAKE_MODELS = "hang";
+    const models = await readModels(undefined, 300);
+    // Only the CLI lists Opus 4.8, so a run that picked it would be refused as an unknown model.
+    expect(models.find((m) => m.id === "claude-opus-4-8")).toMatchObject({ source: "cli" });
+  });
+
   it("leaves Opus and Sonnet 5.6 out on a CLI older than 2.1.354 that does not list them", async () => {
     process.env.FAKE_MODELS = "error";
     process.env.FAKE_VERSION = "2.1.339";

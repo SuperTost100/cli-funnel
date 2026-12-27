@@ -36,9 +36,9 @@ The manifest can refresh without a package release. Point `manifestUrl` at a hos
 createFunnel({ manifestUrl: "https://example.com/cli-funnel/models.json" });
 ```
 
-The funnel passes the manifest to every CLI provider, so `funnel.models()` and the model check before a run both use it. An entry can carry `minCliVersion`, which hides the model on older CLIs.
+The funnel passes the manifest to every CLI provider, so `funnel.models()` and the model check before a run both use it. An entry can carry `minCliVersion`, which hides the entry on older CLIs. A model that the CLI lists itself stays.
 
-The funnel keeps each provider's installation and model list for 60 seconds, so a chat UI does not start a process per message. Call `funnel.refresh(id)` (or `funnel.refresh()` for all) after you install a CLI or change a model server and want the new state at once. Failed lookups and missing CLIs are not kept.
+The funnel keeps each provider's installation and model list for 60 seconds, so a chat UI does not start a process per message. A sign-in, a sign-out and an update through the funnel drop them at once. Call `funnel.refresh(id)` (or `funnel.refresh()` for all) after you install a CLI or change a model server and want the new state at once. Failed lookups and missing CLIs are not kept.
 
 Each `ModelInfo` has a `source`: `"cli"` when the CLI listed it, `"manifest"` when only the manifest knows it. The manifest can be ahead of or behind the installed CLI, so a manifest-only model may no longer exist. Hide the `"manifest"` entries when the list also has `"cli"` entries.
 

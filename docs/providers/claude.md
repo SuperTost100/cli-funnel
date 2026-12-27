@@ -240,7 +240,7 @@ Claude Code has no list command, but its answer to the `initialize` control requ
 
 - An entry can be an alias such as `opus` or `default`. cli-funnel lists the `resolvedModel` behind it, once, and skips an entry without one.
 - Signed out, the CLI names only the newest model of each family. The models in `data/models/claude.json` that it leaves out follow with `source: "manifest"`.
-- Without an answer in 10 seconds, the list is `data/models/claude.json` alone.
+- Without an answer in 10 seconds, the models it named before stay. If it never answered, the list is the manifest alone: the one at `manifestUrl` when it is set and reachable, else `data/models/claude.json`, without the entries whose `minCliVersion` is newer than the CLI.
 - Checked on 2.1.300, 2.1.321, 2.1.339 and 2.1.358. Two recorded answers are in `test/fixtures/claude/initialize-models*.json`.
 
 The manifest has these models:
