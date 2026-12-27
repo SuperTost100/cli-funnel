@@ -6,6 +6,7 @@ import {
   type Capabilities,
   type FunnelEvent,
   type McpServer,
+  type ModelInfo,
   type ProcessOptions,
   type Provider,
   type ProviderContext,
@@ -19,13 +20,13 @@ import {
 import { askApproval, askQuestion, detectInstallation, exitedEarly, findBinary, rawTap, runLogout, runUpdate, spawnLogin, stderrTail } from "../base.js";
 import { bool, dirList, flag, invalidOption, mcpServersFor, object, optionsFor, positive, requireAccess, str, stringList, unsaved } from "../options.js";
 import { runSecrets } from "../../util/redact.js";
-import { manifestModels } from "../../catalog/manifest.js";
+import { manifestModels, mergeModels } from "../../catalog/manifest.js";
 import { needsArgFile, writeArgFile, type ArgFile } from "../../util/argfile.js";
 import { exec, spawnStream, type Streamed } from "../../util/process.js";
 import { openClaudeSession, type Steers } from "./live.js";
 import { FEEDBACK_CHANNELS } from "../feedback.js";
 import { requireMachine } from "../../selection.js";
-import { editPath, newClaudeTrack, parseClaudeMessage, unfinishedCompaction, parseUsage, PERMISSION_MODE, type ClaudeTrack, type ForwardSubagents } from "./parser.js";
+import { editPath, newClaudeTrack, parseClaudeMessage, parseModels, unfinishedCompaction, parseUsage, PERMISSION_MODE, type ClaudeTrack, type ForwardSubagents } from "./parser.js";
 
 const BIN = "claude";
 const TESTED_RANGE = { min: "2.1.0" };
@@ -621,15 +622,16 @@ async function authStatus(): Promise<AuthStatus> {
 
 /** How long `rateLimits` waits for the CLI to answer, the same as Codex's calls. */
 const USAGE_TIMEOUT_MS = 30_000;
-const USAGE_REQUEST_ID = "cli-funnel-usage";
+/** How long `models` waits. Shorter, because the check before a run needs the list and the manifest can stand in. */
+const MODELS_TIMEOUT_MS = 10_000;
+const CONTROL_REQUEST_ID = "cli-funnel-control";
 
 /**
- * Starts the CLI, sends the `get_usage` control request, reads the answer and stops it. No model turn runs. The
- * request is experimental in the CLI ("the shape may change"), so no answer, an error answer, or a CLI that exits first
- * all mean this version does not support it. `skip_behaviors` stops the CLI from scanning local transcripts. The tool,
- * MCP and settings flags are the ones access `none` uses: nothing of the user's starts.
+ * Starts the CLI, sends one control request, reads the answer and stops it. No model turn runs. The tool, MCP and
+ * settings flags are the ones access `none` uses: nothing of the user's starts. `name` says which request it is in the
+ * errors. No answer, an error answer, or a CLI that exits first all mean this version does not support the request.
  */
-export async function readUsage(options: ProcessOptions = {}, timeoutMs = USAGE_TIMEOUT_MS): Promise<RateLimits> {
+async function controlRequest(name: string, request: Record<string, unknown>, options: ProcessOptions, timeoutMs: number): Promise<unknown> {
   const bin = findBinary(BIN);
   if (!bin) throw new FunnelError("Claude Code is not installed.", "not-installed");
   const args = [...NO_TOOLS, "--no-session-persistence", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
@@ -638,18 +640,18 @@ export async function readUsage(options: ProcessOptions = {}, timeoutMs = USAGE_
   const unsupported = (message: string) => new FunnelError(message, "unsupported");
   let timer: NodeJS.Timeout | undefined;
   try {
-    proc.write(JSON.stringify({ type: "control_request", request_id: USAGE_REQUEST_ID, request: { subtype: "get_usage", skip_behaviors: true } }));
+    proc.write(JSON.stringify({ type: "control_request", request_id: CONTROL_REQUEST_ID, request }));
     const answer = (async () => {
       for await (const raw of proc.lines) {
         const response = isObj(raw) && raw.type === "control_response" && isObj(raw.response) ? raw.response : undefined;
-        if (response?.request_id !== USAGE_REQUEST_ID) continue;
-        if (response.subtype !== "success") throw unsupported("This Claude Code version does not answer usage requests.");
-        return parseUsage(response.response);
+        if (response?.request_id !== CONTROL_REQUEST_ID) continue;
+        if (response.subtype !== "success") throw unsupported(`This Claude Code version does not answer ${name} requests.`);
+        return response.response;
       }
-      throw unsupported("Claude Code exited before it answered the usage request.");
+      throw unsupported(`Claude Code exited before it answered the ${name} request.`);
     })();
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(unsupported(`Claude Code did not answer the usage request in ${timeoutMs / 1000} s.`)), timeoutMs);
+      timer = setTimeout(() => reject(unsupported(`Claude Code did not answer the ${name} request in ${timeoutMs / 1000} s.`)), timeoutMs);
     });
     return await Promise.race([answer, timeout]);
   } catch (e) {
@@ -660,6 +662,34 @@ export async function readUsage(options: ProcessOptions = {}, timeoutMs = USAGE_
     proc.closeStdin();
     proc.kill();
   }
+}
+
+/**
+ * The plan's usage, from the `get_usage` control request. The request is experimental in the CLI ("the shape may
+ * change"). `skip_behaviors` stops the CLI from scanning local transcripts.
+ */
+export const readUsage = async (options: ProcessOptions = {}, timeoutMs = USAGE_TIMEOUT_MS): Promise<RateLimits> =>
+  parseUsage(await controlRequest("usage", { subtype: "get_usage", skip_behaviors: true }, options, timeoutMs));
+
+/** The last answer with models in it, and the binary that gave it. */
+let lastAnswer: { bin: string | undefined; response: unknown } | undefined;
+
+/**
+ * The models the installed CLI offers, from its answer to `initialize`, with the manifest's entries it does not name
+ * after them. Signed out, the CLI names only the newest model of each family. A CLI that does not answer this time
+ * keeps the models it named before, so one slow start does not refuse a model that was just picked. If it never
+ * answered, the list is the manifest alone.
+ */
+export async function readModels(ctx?: ProviderContext, timeoutMs = MODELS_TIMEOUT_MS): Promise<ModelInfo[]> {
+  const bin = findBinary(BIN);
+  const [response, manifest] = await Promise.all([
+    controlRequest("model list", { subtype: "initialize" }, {}, timeoutMs).catch(() => undefined),
+    manifestModels("claude", ctx?.manifestUrl, claudeProvider.detect().then((i) => i.version)),
+  ]);
+  const live = parseModels(response, manifest);
+  if (live.length) lastAnswer = { bin, response };
+  else if (lastAnswer?.bin === bin) live.push(...parseModels(lastAnswer?.response, manifest));
+  return mergeModels(live, manifest);
 }
 
 export const claudeProvider: Provider = {
@@ -674,7 +704,7 @@ export const claudeProvider: Provider = {
   login: (options) => spawnLogin(BIN, ["auth", "login"], authStatus, { signal: options?.signal, opensBrowser: true }),
   logout: () => runLogout(BIN, ["auth", "logout"]),
   update: () => runUpdate(BIN, ["update"]),
-  models: (ctx?: ProviderContext) => manifestModels("claude", ctx?.manifestUrl, claudeProvider.detect().then((i) => i.version)),
+  models: (ctx?: ProviderContext) => readModels(ctx),
   run,
   openSession: openClaudeSession,
   rateLimits: (options) => readUsage(options),

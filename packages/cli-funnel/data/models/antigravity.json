@@ -2,8 +2,33 @@
   {
     "contextWindows": [],
     "fast": false,
-    "id": "gemini-4-argon",
-    "name": "Gemini 4 Argon",
+    "id": "gemini-4-neon",
+    "name": "Gemini Neon",
+    "efforts": [
+      {
+        "id": "low",
+        "label": "Low"
+      },
+      {
+        "id": "medium",
+        "label": "Medium"
+      },
+      {
+        "id": "high",
+        "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "XHigh"
+      }
+    ],
+    "defaultEffort": "high"
+  },
+  {
+    "contextWindows": [],
+    "fast": false,
+    "id": "gemini-4-carbon",
+    "name": "Gemini Carbon",
     "efforts": [
       {
         "id": "low",
@@ -23,8 +48,8 @@
   {
     "contextWindows": [],
     "fast": false,
-    "id": "gemini-3.8-flash",
-    "name": "Gemini 3.8 Flash",
+    "id": "gemini-helium",
+    "name": "Gemini Helium",
     "efforts": [
       {
         "id": "low",
@@ -37,9 +62,52 @@
       {
         "id": "high",
         "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "XHigh"
       }
     ],
     "defaultEffort": "high"
+  },
+  {
+    "contextWindows": [],
+    "fast": false,
+    "id": "gemini-4-hydrogen",
+    "name": "Gemini Hydrogen",
+    "efforts": [
+      {
+        "id": "low",
+        "label": "Low"
+      },
+      {
+        "id": "medium",
+        "label": "Medium"
+      },
+      {
+        "id": "high",
+        "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "XHigh"
+      }
+    ],
+    "defaultEffort": "high"
+  },
+  {
+    "contextWindows": [],
+    "fast": false,
+    "id": "gemini-pro-orchestrator-neon",
+    "name": "Orchestrator (Neon)",
+    "efforts": []
+  },
+  {
+    "contextWindows": [],
+    "fast": false,
+    "id": "gemini-pro-orchestrator",
+    "name": "Orchestrator (Carbon)",
+    "efforts": []
   },
   {
     "contextWindows": [],
@@ -82,26 +150,5 @@
       }
     ],
     "defaultEffort": "high"
-  },
-  {
-    "contextWindows": [],
-    "fast": false,
-    "id": "claude-sonnet-4-6",
-    "name": "Claude Sonnet 4.6 (Thinking)",
-    "efforts": []
-  },
-  {
-    "contextWindows": [],
-    "fast": false,
-    "id": "claude-opus-4-6-thinking",
-    "name": "Claude Opus 4.6 (Thinking)",
-    "efforts": []
-  },
-  {
-    "contextWindows": [],
-    "fast": false,
-    "id": "gpt-oss-120b-medium",
-    "name": "GPT-OSS 120B (Medium)",
-    "efforts": []
   }
 ]

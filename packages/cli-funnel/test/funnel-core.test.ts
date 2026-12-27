@@ -47,6 +47,35 @@ function fakeProvider(overrides: Partial<Provider> = {}): Provider {
 const selection = { provider: "claude", model: "m1", cwd: tmpdir(), access: "accept-edits" } as const;
 const input = (extra: Partial<RunInput> = {}): RunInput => ({ selection, prompt: "hi", ...extra });
 
+describe("the model list after a sign-in or sign-out", () => {
+  it("is read again by the time `done` arrives, and after logout", async () => {
+    let signedIn = false;
+    const p = fakeProvider({
+      models: async () => (signedIn ? [model("m1"), model("m2")] : [model("m1")]),
+      login: () => ({
+        sendCode: () => {},
+        cancel: () => {},
+        async *[Symbol.asyncIterator]() {
+          signedIn = true;
+          yield { type: "done" as const, status: { loggedIn: true } };
+        },
+      }),
+      logout: async () => {
+        signedIn = false;
+      },
+      authStatus: async () => ({ loggedIn: signedIn }),
+    });
+    const funnel = createFunnel({ providers: { claude: p } });
+    const ids = async () => (await funnel.models("claude")).map((m) => m.id);
+    expect(await ids()).toEqual(["m1"]);
+    const atDone: string[][] = [];
+    for await (const e of funnel.login("claude")) if (e.type === "done") atDone.push(await ids());
+    expect(atDone).toEqual([["m1", "m2"]]);
+    await funnel.logout("claude");
+    expect(await ids()).toEqual(["m1"]);
+  });
+});
+
 describe("stream() stopped early (#31)", () => {
   it("resolves .result as cancelled and closes the provider", async () => {
     let closed = false;

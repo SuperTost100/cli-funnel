@@ -1,5 +1,137 @@
 [
   {
+    "id": "gpt-6.3-astra",
+    "name": "GPT-6.3-Astra",
+    "efforts": [
+      {
+        "id": "low",
+        "label": "Low"
+      },
+      {
+        "id": "medium",
+        "label": "Medium"
+      },
+      {
+        "id": "high",
+        "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "Extra high"
+      },
+      {
+        "id": "max",
+        "label": "Max"
+      },
+      {
+        "id": "ultra",
+        "label": "Ultra"
+      }
+    ],
+    "defaultEffort": "low",
+    "contextWindows": [],
+    "fast": true
+  },
+  {
+    "id": "gpt-6.2-astra",
+    "name": "GPT-6.2-Astra",
+    "efforts": [
+      {
+        "id": "low",
+        "label": "Low"
+      },
+      {
+        "id": "medium",
+        "label": "Medium"
+      },
+      {
+        "id": "high",
+        "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "Extra high"
+      },
+      {
+        "id": "max",
+        "label": "Max"
+      },
+      {
+        "id": "ultra",
+        "label": "Ultra"
+      }
+    ],
+    "defaultEffort": "low",
+    "contextWindows": [],
+    "fast": true
+  },
+  {
+    "id": "gpt-6.2-sol",
+    "name": "GPT-6.2-Sol",
+    "efforts": [
+      {
+        "id": "low",
+        "label": "Low"
+      },
+      {
+        "id": "medium",
+        "label": "Medium"
+      },
+      {
+        "id": "high",
+        "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "Extra high"
+      },
+      {
+        "id": "max",
+        "label": "Max"
+      },
+      {
+        "id": "ultra",
+        "label": "Ultra"
+      }
+    ],
+    "defaultEffort": "low",
+    "contextWindows": [],
+    "fast": true
+  },
+  {
+    "id": "gpt-6.1-terra",
+    "name": "GPT-6.1 Terra",
+    "efforts": [
+      {
+        "id": "low",
+        "label": "Low"
+      },
+      {
+        "id": "medium",
+        "label": "Medium"
+      },
+      {
+        "id": "high",
+        "label": "High"
+      },
+      {
+        "id": "xhigh",
+        "label": "Extra high"
+      },
+      {
+        "id": "max",
+        "label": "Max"
+      },
+      {
+        "id": "ultra",
+        "label": "Ultra"
+      }
+    ],
+    "defaultEffort": "low",
+    "contextWindows": [],
+    "fast": true
+  },
+  {
     "id": "gpt-6.1-sol",
     "name": "GPT-6.1-Sol",
     "efforts": [
@@ -35,39 +167,6 @@
   {
     "id": "gpt-6-astra",
     "name": "GPT-6-Astra",
-    "efforts": [
-      {
-        "id": "low",
-        "label": "Low"
-      },
-      {
-        "id": "medium",
-        "label": "Medium"
-      },
-      {
-        "id": "high",
-        "label": "High"
-      },
-      {
-        "id": "xhigh",
-        "label": "Extra high"
-      },
-      {
-        "id": "max",
-        "label": "Max"
-      },
-      {
-        "id": "ultra",
-        "label": "Ultra"
-      }
-    ],
-    "defaultEffort": "low",
-    "contextWindows": [],
-    "fast": true
-  },
-  {
-    "id": "gpt-6.1-terra",
-    "name": "GPT-6.1 Terra",
     "efforts": [
       {
         "id": "low",
@@ -154,72 +253,6 @@
       {
         "id": "max",
         "label": "Max"
-      }
-    ],
-    "defaultEffort": "medium",
-    "contextWindows": [],
-    "fast": true
-  },
-  {
-    "id": "gpt-5.6-sol",
-    "name": "GPT-5.6-Sol",
-    "efforts": [
-      {
-        "id": "low",
-        "label": "Low"
-      },
-      {
-        "id": "medium",
-        "label": "Medium"
-      },
-      {
-        "id": "high",
-        "label": "High"
-      },
-      {
-        "id": "xhigh",
-        "label": "Extra high"
-      },
-      {
-        "id": "max",
-        "label": "Max"
-      },
-      {
-        "id": "ultra",
-        "label": "Ultra"
-      }
-    ],
-    "defaultEffort": "low",
-    "contextWindows": [],
-    "fast": true
-  },
-  {
-    "id": "gpt-5.6-terra",
-    "name": "GPT-5.6-Terra",
-    "efforts": [
-      {
-        "id": "low",
-        "label": "Low"
-      },
-      {
-        "id": "medium",
-        "label": "Medium"
-      },
-      {
-        "id": "high",
-        "label": "High"
-      },
-      {
-        "id": "xhigh",
-        "label": "Extra high"
-      },
-      {
-        "id": "max",
-        "label": "Max"
-      },
-      {
-        "id": "ultra",
-        "label": "Ultra"
       }
     ],
     "defaultEffort": "medium",

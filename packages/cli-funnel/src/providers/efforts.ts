@@ -6,7 +6,8 @@ import type { EffortOption } from "../types.js";
  * `allowUnlistedModels`, which skips the per-model check and passes the effort string through.
  */
 
-const levels = (...ids: string[]): EffortOption[] => ids.map((id) => ({ id, label: id === "xhigh" ? "Extra high" : id[0]!.toUpperCase() + id.slice(1) }));
+/** Effort ids with the labels a picker shows. */
+export const levels = (...ids: string[]): EffortOption[] => ids.map((id) => ({ id, label: id === "xhigh" ? "Extra high" : id[0]!.toUpperCase() + id.slice(1) }));
 
 const ANTHROPIC_ID = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
 

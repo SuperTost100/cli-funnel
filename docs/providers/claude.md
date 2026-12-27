@@ -236,22 +236,33 @@ The CLI calls this request experimental and says its shape may change. The call 
 
 ## Models
 
-Claude has no list command, so models come from `data/models/claude.json`.
+Claude Code has no list command, but its answer to the `initialize` control request names the models it offers. `funnel.models("claude")` starts the CLI, sends that request and stops it, with the same flags as [`rateLimits`](#usage-windows), so no model turn runs and none of your hooks, MCP servers or settings start. An answer took about 0.1 s on 2.1.358.
+
+- An entry can be an alias such as `opus` or `default`. cli-funnel lists the `resolvedModel` behind it, once, and skips an entry without one.
+- Signed out, the CLI names only the newest model of each family. The models in `data/models/claude.json` that it leaves out follow with `source: "manifest"`.
+- Without an answer in 10 seconds, the models it named before stay. If it never answered, the list is the manifest alone: the one at `manifestUrl` when it is set and reachable, else `data/models/claude.json`, without the entries whose `minCliVersion` is newer than the CLI.
+- Checked on 2.1.300, 2.1.321, 2.1.339 and 2.1.358. Two recorded answers are in `test/fixtures/claude/initialize-models*.json`.
+
+The manifest has these models:
 
 | Id | Efforts | Notes |
 | --- | --- | --- |
 | `claude-fable-5-2` | low to max | 1M context. Not tested on a Pro plan, where 5.1 needs usage credits (see below) |
 | `claude-fable-5-1` | low to max | Needs usage credits on a Pro plan (the run returns a 429 error) |
+| `claude-opus-5-6` | low to max | 1M context. Listed from Claude Code 2.1.354, the oldest version Anthropic supports it on |
 | `claude-opus-5-5` | low to max | 1M context |
+| `claude-sonnet-5-6` | low to max | 1M context. Listed from Claude Code 2.1.354, like Opus 5.6 |
+| `claude-sonnet-5-5` | low to max | 1M context |
 | `claude-sonnet-5` | low to max | 1M context |
 | `claude-opus-4-6` | low, medium, high, max | 200k context, or 1M with `contextWindow: 1000000` |
+| `claude-haiku-5-5` | low to max | |
 | `claude-haiku-4-5-20251001` | none listed | 200k context |
 
 Each id was run with `claude -p` and `init` reported the same id back. In an earlier test on a Pro plan, Fable 5.1 resolved and was then refused for credits. Aliases such as `opus` are not listed.
 
 `claude-fable-5-2` was run on 2.1.319 with each of the five `--effort` values and once without one. `init` reported `claude-fable-5-2` every time, the result was `ok` with no error, and `modelUsage.contextWindow` was 1,000,000. The CLI prints `[claude-code:unrecognized_model]` on stderr for this id (its bundled model table predates 5.2), and cli-funnel ignores the line because it does not start with `Warning:`. The same runs with `claude-fable-5-1` also succeeded, so 5.1 stays listed. Neither Fable id was refused for credits on that subscription, whose plan was not recorded, so the Pro plan note for 5.1 still comes from the earlier test, and 5.2 has not been run on a Pro plan.
 
-Effort: the CLI accepts `--effort` values `low`, `medium`, `high`, `xhigh` and `max` for every model tried, and only warns on unknown values. It gives no per-model list, so per-model support is not checked. Haiku accepts the flag but no effort is offered for it. No default effort is set, so the CLI decides.
+Effort: the CLI accepts `--effort` values `low`, `medium`, `high`, `xhigh` and `max` for every model tried, and only warns on unknown values. The model list says which levels each model supports. Haiku 4.5 accepts the flag but supports none. No default effort is set, so the CLI decides.
 
 Context: Claude Code picks a model's 1M context variant through a `[1m]` suffix on the model id. A selection with `contextWindow: 1000000` on a model that lists `[200000, 1000000]` in `contextWindows` runs with `--model '<id>[1m]'`, and the `session` event reports the suffixed id. Without `contextWindow`, or with the default, the id goes unchanged.
 
