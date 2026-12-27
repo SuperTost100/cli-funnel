@@ -68,7 +68,9 @@ describe("the model list after a sign-in or sign-out", () => {
     const funnel = createFunnel({ providers: { claude: p } });
     const ids = async () => (await funnel.models("claude")).map((m) => m.id);
     expect(await ids()).toEqual(["m1"]);
-    for await (const e of funnel.login("claude")) if (e.type === "done") expect(await ids()).toEqual(["m1", "m2"]);
+    const atDone: string[][] = [];
+    for await (const e of funnel.login("claude")) if (e.type === "done") atDone.push(await ids());
+    expect(atDone).toEqual([["m1", "m2"]]);
     await funnel.logout("claude");
     expect(await ids()).toEqual(["m1"]);
   });
