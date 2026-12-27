@@ -27,8 +27,8 @@ Providers without machine access (everything except the four CLIs) list no acces
 
 Model ids are never aliases. The list for each provider is built from two sources, and the CLI wins when both name the same id. Model servers are the exception: Ollama and OpenAI-compatible lists come only from the server, and ids such as `qwen3:latest` are passed through as the server names them. See [Ollama](providers/ollama.md) and [OpenAI-compatible servers](providers/openai-compatible.md).
 
-1. The CLI itself, when it can list models. Codex, Cursor Agent and Antigravity can.
-2. A manifest in `data/models/<provider>.json`, verified against the real CLI by the contract tests. Claude Code has no list command, so its list comes only from here.
+1. The CLI itself. Claude Code, Codex, Cursor Agent and Antigravity can all list their models.
+2. A manifest in `data/models/<provider>.json`, verified against the real CLI by the contract tests. It stands in when the CLI is missing or gives no list.
 
 The manifest can refresh without a package release. Point `manifestUrl` at a hosted copy:
 
@@ -40,7 +40,7 @@ The funnel passes the manifest to every CLI provider, so `funnel.models()` and t
 
 The funnel keeps each provider's installation and model list for 60 seconds, so a chat UI does not start a process per message. Call `funnel.refresh(id)` (or `funnel.refresh()` for all) after you install a CLI or change a model server and want the new state at once. Failed lookups and missing CLIs are not kept.
 
-Each `ModelInfo` has a `source`: `"cli"` when the CLI listed it, `"manifest"` when only the manifest knows it. The manifest can be ahead of or behind the installed CLI, so a manifest-only model may no longer exist. For Codex, Cursor Agent and Antigravity, hide the `"manifest"` entries when the list also has `"cli"` entries. Claude Code has no live list, so all its entries are `"manifest"`.
+Each `ModelInfo` has a `source`: `"cli"` when the CLI listed it, `"manifest"` when only the manifest knows it. The manifest can be ahead of or behind the installed CLI, so a manifest-only model may no longer exist. Hide the `"manifest"` entries when the list also has `"cli"` entries.
 
 A model released after your manifest still runs if you set `allowUnlistedModels: true`. The id goes to the CLI unchanged.
 

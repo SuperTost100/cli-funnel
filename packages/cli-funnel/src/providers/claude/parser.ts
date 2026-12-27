@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
-import type { AccessLevel, FileChange, FinishReason, FunnelEvent, Limit, PlanStep, RateLimits, Usage, UsageWindow } from "../../types.js";
+import type { AccessLevel, FileChange, FinishReason, FunnelEvent, Limit, ModelInfo, PlanStep, RateLimits, Usage, UsageWindow } from "../../types.js";
+import { levels } from "../efforts.js";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -493,6 +494,41 @@ export function parseUsage(response: unknown): RateLimits {
     ...(secondary ? { secondary } : {}),
     ...(full ? { limit: windowLimit(full[0], full[1].resetsAt) } : {}),
   };
+}
+
+/** "claude-opus-5-6" is "Claude Opus 5.6", and a date at the end is left out. */
+function modelNameFromId(id: string): string | undefined {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  return m ? `Claude ${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : undefined;
+}
+
+/**
+ * The `models` of a successful `initialize` control request. An entry's `value` can be an alias ("opus", "default"),
+ * so the id is the `resolvedModel` behind it, and an entry without a concrete id is left out. The answer has no context
+ * sizes and, signed out, names without a version ("Opus"), so those come from the manifest entry or the id.
+ */
+export function parseModels(response: unknown, manifest: ModelInfo[]): ModelInfo[] {
+  const list = isObj(response) && Array.isArray(response.models) ? response.models.filter(isObj) : [];
+  const models = new Map<string, ModelInfo>();
+  for (const m of list) {
+    const named = [m.resolvedModel, m.value].find((v): v is string => typeof v === "string" && /claude-.*\d/.test(v));
+    // The 1M variant of a model is a context size here, not a model of its own.
+    const id = named?.replace(/\[1m\]$/, "");
+    if (!id || models.has(id)) continue;
+    const known = manifest.find((k) => k.id === id);
+    const efforts = Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels.filter((e): e is string => typeof e === "string" && e !== "") : [];
+    models.set(id, {
+      id,
+      name: known?.name ?? modelNameFromId(id) ?? (typeof m.displayName === "string" ? m.displayName : id),
+      provider: "claude",
+      efforts: levels(...efforts),
+      contextWindows: known?.contextWindows ?? [],
+      ...(known?.defaultContextWindow ? { defaultContextWindow: known.defaultContextWindow } : {}),
+      fast: false,
+      source: "cli",
+    });
+  }
+  return [...models.values()];
 }
 
 function parseResult(r: Obj, track: ClaudeTrack): FunnelEvent[] {

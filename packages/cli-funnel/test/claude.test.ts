@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { manifestModels } from "../src/catalog/manifest.js";
 import { buildArgs, claudeProvider } from "../src/providers/claude/index.js";
 import { newClaudeTrack, parseClaudeMessage, parseUsage, StderrWarnings } from "../src/providers/claude/parser.js";
 import { collect } from "./helpers.js";
@@ -319,10 +320,10 @@ describe("claude args", () => {
   });
 });
 
-describe("claude models", () => {
-  it("lists concrete ids from the manifest", async () => {
-    const models = await claudeProvider.models();
-    expect(models.map((m) => m.id)).toEqual(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-4-6", "claude-haiku-5-5", "claude-haiku-4-5-20251001"]);
+describe("claude manifest", () => {
+  it("lists concrete ids", async () => {
+    const models = await manifestModels("claude");
+    expect(models.map((m) => m.id)).toEqual(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-4-6", "claude-haiku-5-5", "claude-haiku-4-5-20251001"]);
     expect(models.every((m) => !m.fast)).toBe(true);
     expect(models.find((m) => m.id === "claude-opus-4-6")).toMatchObject({ contextWindows: [200_000, 1_000_000], defaultContextWindow: 200_000 });
   });

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0
+
+Claude's model list now comes from Claude Code, so a new Claude model shows up when the CLI is updated and no longer needs a cli-funnel release.
+
+### Changed
+
+- **`funnel.models("claude")` asks Claude Code for its models.** It used to read a file in the package, which stopped at Opus 5.5 and Sonnet 5.5. The CLI names its models in the answer to the `initialize` control request, which takes about 0.1 s and runs no model. These entries have `source: "cli"`, in the CLI's order. Models that only the file has follow with `source: "manifest"`, and the file stands in when the CLI gives no list. See [Models](docs/providers/claude.md#models).
+
+### Added
+
+- **Claude Opus 5.6 and Sonnet 5.6** (`claude-opus-5-6`, `claude-sonnet-5-6`) are in the file too, for Claude Code 2.1.354 and newer.
+- **The license text is in both npm packages.**
+
+### Fixed
+
+- **The offline lists for Codex and Antigravity match what the CLIs list today**, with GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol and Gemini Neon. They are used only when the CLI cannot list its models.
+
 ## 1.2.0
 
 This release follows a conversation as it fills the model's window: a run says when the CLI summarised it, how full it is, and can have it summarised on request. An error for a conversation that is too long now has its own code, which may need a change where you compare codes.
