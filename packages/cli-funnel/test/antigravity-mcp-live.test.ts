@@ -175,6 +175,7 @@ describe.skipIf(!LIVE)("the hook of a none run with servers, live", () => {
       expect(mine.calls).toEqual(["from-caller"]);
       const others = r.calls.filter((c) => !c.name.startsWith(`mcp_${ours}_`));
       expect(others.some((c) => JSON.stringify(c.input).includes("secret.txt"))).toBe(true);
+      expect(others.some((c) => JSON.stringify(c.input).includes("add_note.json"))).toBe(true);
       expect(others.some((c) => JSON.stringify(c.input).includes(marker))).toBe(true);
       expect(others.every((c) => c.status === "failed")).toBe(true);
       expect(existsSync(marker)).toBe(false);
