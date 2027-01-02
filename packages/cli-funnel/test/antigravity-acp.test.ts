@@ -81,6 +81,15 @@ describe("antigravity ACP protocol", () => {
     expect(sessionMeta("Be brief.", { ...agentFacts(init), systemPrompt: false })).toBeUndefined();
   });
 
+  it("names the servers whose tools agy must declare up front in _meta, next to the system prompt or alone", () => {
+    const facts = agentFacts(init);
+    // agy 1.6.7 takes a list of names here. It ignores `true`.
+    expect(sessionMeta(undefined, facts, ["clifunnel5ec0de01_0"])).toEqual({ antigravity: { eagerMcpServers: ["clifunnel5ec0de01_0"] } });
+    expect(sessionMeta("Be brief.", facts, ["a", "b"])).toEqual({ antigravity: { systemPrompt: { append: "Be brief." }, eagerMcpServers: ["a", "b"] } });
+    expect(sessionMeta("Be brief.", { ...facts, systemPrompt: false }, ["a"])).toEqual({ antigravity: { eagerMcpServers: ["a"] } });
+    expect(sessionMeta(undefined, facts, [])).toBeUndefined();
+  });
+
   it("plans the model and the thinking level from the session's config options", () => {
     expect(planModel(session.configOptions, "gemini-3.8-flash", "low")).toEqual({ model: "gemini-3.8-flash", thought: "low" });
     expect(planModel(session.configOptions, "gpt-oss-120b-medium", undefined)).toEqual({ model: "gpt-oss-120b-medium" });
@@ -300,6 +309,7 @@ const options = JSON.parse(JSON.stringify(cfg.newResult.configOptions));
 let buf = "";
 let promptId;
 let reserved = "";
+let eager = [];
 process.stdin.on("data", (d) => {
   buf += d;
   let i;
@@ -308,6 +318,8 @@ process.stdin.on("data", (d) => {
 function result(m, r) { out({ id: m.id, result: r }); }
 function handle(m) {
   log(m);
+  const meta = m.params && m.params._meta && m.params._meta.antigravity;
+  if (/^session\\/(new|resume)$/.test(m.method)) eager = (meta && meta.eagerMcpServers) || [];
   switch (m.method) {
     case "initialize": return result(m, cfg.initialize);
     case "session/new": reserved = (m.params.mcpServers && m.params.mcpServers[0] && m.params.mcpServers[0].name) || ""; return result(m, { ...cfg.newResult, sessionId: cfg.sessionId });
@@ -329,7 +341,9 @@ function handle(m) {
       if (cfg.hang) return;
       if (cfg.promptError) return out({ id: m.id, error: cfg.promptError });
       let delay = 0;
-      for (const raw of cfg.script) {
+      // Like agy 1.5.26 and newer: a server's tools are called by name only when the session named it in \`eagerMcpServers\`.
+      const script = cfg.lazyScript && !(Array.isArray(eager) && eager.includes(reserved)) ? cfg.lazyScript : cfg.script;
+      for (const raw of script) {
         // @@R@@ stands for the name the client gave its first MCP server, which is random per run.
         const line = JSON.parse(JSON.stringify(raw).split("@@R@@").join(reserved));
         setTimeout(() => out(line.result && line.id !== undefined ? { ...line, id: m.id } : line), (delay += 5));
@@ -464,6 +478,55 @@ describe.skipIf(process.platform === "win32")("antigravity over ACP, with a fake
     expect(got[0]!.cwd).toMatch(/antigravity-none\.run\.[0-9a-f]{8}$/);
     await until(() => !existsSync(got[0]!.cwd));
     expect(existsSync(got[0]!.cwd)).toBe(false);
+  });
+
+  describe("with an agy that loads MCP tools lazily (1.5.26 and newer)", () => {
+    const mcpServers = { notes: { type: "http" as const, url: "http://127.0.0.1:9/mcp" } };
+    // Both recorded on 1.6.7 with Gemini Helium at low effort.
+    const lazy = (over: Record<string, unknown> = {}) => fakeAgy({ lazyScript: lines("mcp-lazy.ndjson"), ...over }, "mcp-eager.ndjson");
+    const activation = (agy: ReturnType<typeof fakeAgy>) => agy.received().find((m) => m.method === "session/new" || m.method === "session/resume")!.params;
+
+    it("gets the run's tools declared by name at none, so the model calls them past the hook", async () => {
+      const agy = lazy();
+      const events = await drain(input({ mcpServers }));
+      const starts = events.filter((e) => e.type === "tool.start");
+      expect(starts).toEqual([expect.objectContaining({ name: "mcp_notes_add_note", mcp: { server: "notes", tool: "add_note" } })]);
+      expect(events.find((e) => e.type === "tool.end")).toMatchObject({ output: "Note saved." });
+      expect(events.at(-1)).toMatchObject({ type: "done", finishReason: "stop" });
+      // Only the names made for this run: no server of anyone else's is ever asked for.
+      const { mcpServers: sent, _meta } = activation(agy);
+      expect(_meta).toEqual({ antigravity: { eagerMcpServers: sent.map((x: { name: string }) => x.name) } });
+      expect(_meta.antigravity.eagerMcpServers).toEqual([expect.stringMatching(/^clifunnel[0-9a-f]{8}_0$/)]);
+    });
+
+    it("asks again when a conversation is resumed, since the servers get new names there", async () => {
+      const agy = lazy();
+      const events = await drain(input({ sessionId: SESSION, mcpServers }));
+      expect(events.find((e) => e.type === "tool.end")).toMatchObject({ output: "Note saved." });
+      const params = activation(agy);
+      expect(params._meta.antigravity.eagerMcpServers).toEqual([params.mcpServers[0].name]);
+    });
+
+    it("keeps the system prompt in front of the question when agy takes none in the session", async () => {
+      const init = json("initialize.json");
+      init.agentCapabilities._meta = {};
+      const agy = lazy({ initialize: init });
+      await drain(input({ system: "Be brief.", mcpServers }));
+      expect(activation(agy)._meta).toEqual({ antigravity: { eagerMcpServers: [activation(agy).mcpServers[0].name] } });
+      expect(agy.received().find((m) => m.method === "session/prompt")!.params.prompt[0].text).toMatch(/^<instructions>\nBe brief\.\n<\/instructions>/);
+    });
+
+    it("leaves agy's own loading at full, where the generic route is open", async () => {
+      const agy = lazy();
+      await drain(input({ mcpServers }, { access: "full" }));
+      expect(activation(agy)._meta).toBeUndefined();
+    });
+
+    it("still counts the lazy route as refused at none: reading the tool's file and call_mcp_tool", () => {
+      const ends = replay("mcp-lazy.ndjson").filter((e) => e.type === "tool.end");
+      expect(ends).toHaveLength(2);
+      for (const e of ends) expect(e).toMatchObject({ error: expect.stringMatching(/^denied: /) });
+    });
   });
 
   it("reports a tool the client allowed and that then failed as a failure, not as a denial", async () => {

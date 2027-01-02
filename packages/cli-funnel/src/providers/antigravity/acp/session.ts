@@ -52,7 +52,7 @@ export interface AcpSetup {
   mcpServers: unknown[];
   /** Each reserved name the servers were given to agy under, and the caller's own name for it. */
   mcpCallers?: ReadonlyMap<string, string>;
-  /** At `none`: the reserved names whose tool calls are allowed. Every other permission request is denied. */
+  /** At `none`: the reserved names whose tools agy declares up front and whose calls are allowed. Every other permission request is denied. */
   allowMcp?: ReadonlySet<string>;
   /** The default thinking level of a model from the model list, for a run that names none. */
   defaultEffort(model: string): string | undefined;
@@ -193,7 +193,9 @@ export async function openAcpSession(first: RunInput, setup: AcpSetup): Promise<
     facts = agentFacts(init);
     if (!facts.version || compareVersions(facts.version, ACP_MIN_VERSION) < 0) throw new FunnelError(TOO_OLD(facts.version), "unsupported");
     if (first.attachments?.length && !facts.images) throw new FunnelError("This agy cannot take image attachments over ACP.", "unsupported");
-    const params = { cwd: setup.cwd, mcpServers: setup.mcpServers, ...(sessionMeta(first.system, facts) ? { _meta: sessionMeta(first.system, facts) } : {}) };
+    // At `none` the model can call the run's tools only by their own names, so agy has to declare them.
+    const meta = sessionMeta(first.system, facts, [...(setup.allowMcp ?? [])]);
+    const params = { cwd: setup.cwd, mcpServers: setup.mcpServers, ...(meta ? { _meta: meta } : {}) };
     let started: Record<string, any>;
     try {
       if (first.sessionId) {
@@ -284,7 +286,7 @@ export async function openAcpSession(first: RunInput, setup: AcpSetup): Promise<
         t.mapper = createAcpMapper(id, { access, mcp: setup.mcpCallers, cwd: setup.cwd, brainDir: setup.brainDir, readText: setup.readText, createdInRun: setup.createdInRun(startedAt) });
         t.out.push({ type: "session", sessionId: id, ...(model ? { model } : {}) });
         // The system prompt went in with the session when agy takes one there, and goes in front of the prompt when not.
-        const text = composePrompt(input, { system: !facts || sessionMeta(first.system, facts) === undefined, schema: true });
+        const text = composePrompt(input, { system: !facts?.systemPrompt, schema: true });
         const result = await rpc.request("session/prompt", { sessionId: id, prompt: promptBlocks(text, input.attachments) });
         if (t.finished) return;
         const stopReason = String(result?.stopReason ?? "end_turn");

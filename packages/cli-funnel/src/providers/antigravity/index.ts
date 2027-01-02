@@ -175,11 +175,12 @@ export function denyCommand(platform: NodeJS.Platform, answer: object = DENY): s
 
 /**
  * Hook file for `none`. agy loads `.agents/hooks.json` from the cwd, and a `deny` from a PreToolUse hook blocks the call
- * before any permission check. Allow decisions from other hooks do not override it, and a failing hook also blocks. The
- * matcher decides which calls reach the hook: every tool name but `finish`, which ends the turn and carries the
- * `--json-schema` answer, and, for a run with MCP servers, the names that start with this run's prefix, so the hook is a
- * fixed deny and needs no script. `call_mcp_tool` is not left out: it names its server in its arguments, which a matcher
- * cannot see, so the model reaches the run's servers by the tool names agy gives them.
+ * before any permission check. Allow decisions from other hooks do not override it. A hook that fails does not block
+ * since agy 1.5.25, which is why `requireWorkingHook` runs the command first. The matcher decides which calls reach the
+ * hook: every tool name but `finish`, which ends the turn and carries the `--json-schema` answer, and, for a run with MCP
+ * servers, the names that start with this run's prefix, so the hook is a fixed deny and needs no script. `call_mcp_tool`
+ * is not left out: it names its server in its arguments, which a matcher cannot see, so the model reaches the run's
+ * servers by the tool names agy gives them.
  */
 export function noneHooks(platform: NodeJS.Platform = process.platform, run?: string): Record<string, unknown> {
   const matcher = run === undefined ? NONE_MATCHER : exceptNames(["finish"], [mcpPrefix(run)]);
