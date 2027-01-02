@@ -1,6 +1,6 @@
 # Antigravity
 
-Provider id `antigravity`. Binary `agy`. Tested against 1.2.11 through 1.3.0, 1.4.6 to 1.4.7 and 1.5.12, minimum 1.2.0. The default transport needs 1.5.0 or newer. The file changes, plans, MCP servers and API key sections below were checked on 1.4.6 and 1.4.7, and the file changes and plans again over ACP on 1.5.12.
+Provider id `antigravity`. Binary `agy`. Tested against 1.2.11 through 1.3.0, 1.4.6 to 1.4.7, 1.5.12 and 1.6.7, minimum 1.2.0. The default transport needs 1.5.0 or newer. The file changes, plans, MCP servers and API key sections below were checked on 1.4.6 and 1.4.7, and the file changes and plans again over ACP on 1.5.12. MCP servers at `none` were checked again on 1.6.7.
 
 ## Transports
 
@@ -94,7 +94,7 @@ Verified on 1.3.0:
 
 - `run_command`, `write_to_file`, `view_file`, `call_mcp_tool` and `invoke_subagent` fail with "tool call denied by pre-tool hook". Nothing is written.
 - Hooks that answer `allow`, before or after this one, do not override the deny.
-- A hook that exits non-zero also blocks the call, so a broken hook fails closed.
+- A hook that exits non-zero also blocked the call on 1.3.0. Since 1.5.25 it does not: according to its changelog, agy lets the call go on when a hook fails, times out or prints no valid answer. Checked on 1.6.7 with a hook that runs `exit 1`: a `read_file` went through. cli-funnel's hook always exits 0 and prints the deny answer, and a run starts only after that command was seen to work (see [MCP servers](#over-acp)). If it fails later in a run, the [second line](#none) stops the run once a tool has finished.
 - `--json-schema` still returns `structured_output`. Resume works, because every `none` run uses the same folder.
 
 The model sees its full tool list, so the input token count is the same as at other levels. The Windows hook command has not been run on Windows.
@@ -179,27 +179,33 @@ The default transport hands the servers to `session/new` and `session/resume`: `
 
 **Reserved names.** agy names tools by server, `mcp_<server>_<tool>`, and a plugin's server `<plugin>_<server>`, and the user's own servers have names too. A caller's `notes` could equal a user's `notes`, and any fixed name could be taken beforehand by a user's server or plugin. So each server goes to agy as `clifunnel<run>_<n>`, where `<run>` is 8 random hex digits made for this one run and `<n>` is the server's position in `mcpServers`. Nothing that exists beforehand can have such a name, every comparison is exact, and the events map the name back: `tool.start` shows `mcp_<your name>_<tool>` and carries `mcp: { server, tool }`. A caller server whose name starts with `clifunnel` is refused with `invalid-selection`. Only the mapper tags a call on this transport: the funnel's reading by display name is off, so a user's server that has your name is not reported as yours. A resumed conversation gets new names with its new process, and re-sends the servers under them.
 
+**The run's tools are declared up front.** Since 1.5.26 `agy acp` loads a client's servers lazily. The model is told only that a tool exists, reads its description from `<gemini dir>/antigravity-cli/mcp/<server>/<tool>.json` with `read_file`, and calls it with `call_mcp_tool`. The hook at `none` refuses both, so with cli-funnel 1.3.0 and older the model could call none of the caller's tools. At `none` cli-funnel therefore sends `_meta: { antigravity: { eagerMcpServers: [<the run's reserved names>] } }` with `session/new` and `session/resume`, and agy declares those servers' tools as `mcp_<server>_<tool>`, the names the hook lets through. The hook did not have to change, and no file or generic call was opened. The field takes a list of names: on 1.6.7 `eagerMcpServers: true` and `forceAllToolsEager: true` changed nothing. Nothing is sent at `full`, where the model can use the lazy route.
+
+Declared tools count towards agy's budget of 20,000 tokens for customizations. According to agy's changelog, tools over the budget are dropped, which was not tried here, so keep the number and the size of the tools at `none` small.
+
 **The hook is a fixed deny and runs no script.** At `none` the run's folder, `antigravity-none[.<name>].run.<id>` (removed when the process ends), holds `.agents/hooks.json` and the git marker. The hook command is the same shell line the `none` hook of a run with no servers uses, `cat >/dev/null; printf` of the deny answer (`echo` on Windows), so it needs no Node and no copy of the host app. A first design ran a Node script. Under a packaged Electron app with the RunAsNode fuse off that command starts a second copy of the app, which exits 0 with nothing on stdout, and agy reads that as allow, so every tool would have been open. A script that needs a Node binary is the wrong shape for that host.
 
 What a hook matcher can say: it is a Go regular expression (no lookahead) tested against the tool's name, and nothing in the tool's arguments. "Everything except these" has to be spelled out, and `exceptNames` does it as a trie over names and prefixes: the matcher matches every name but `finish` and every name that starts with `mcp_clifunnel<run>_`, so the hook denies those it matches. `call_mcp_tool` is not left out, since it names its server in its arguments, which the matcher cannot see: it is denied for every server, the run's own included, and the model reaches the run's servers by their tool names. The deny answer says so (`Call those by their own names, which start with mcp_, not through call_mcp_tool`). It holds no `<`, `>`, `&`, `|`, `^` or `%`: on Windows the hook is an `echo` of it, and the hook self-test on a Windows runner refused it when it said `mcp_<server>_<tool>`. The client then answers each `session/request_permission` the same way, allowing only a tool of this run's names, and a run is stopped with an error if any other tool finishes at `none`. The guard decides at the end of a call, with the arguments of its last update, because a call can name its server in a later update than its first.
 
 **The hook is tested before the run starts.** When the folder is ready, cli-funnel runs the exact hook command through the shell the way agy will, with a refused call on stdin, and starts nothing unless the output is the deny answer (`unsupported`, "would read it as allow"). It does this for the fixed hook of a run with no servers too, once per process per command. A test puts a `sh` that exits 0 with no output first on the PATH, the packaged-app case, and sees the run refused with no process started. The Windows form of the command (`cmd /d /s /c`) has not been run on Windows.
 
-Verified live on 1.5.12, with `agy acp` driven by a raw client that **allowed every permission request**, so that the hook was the only thing between the model and the other servers (`gemini-3.8-flash`, low effort, access `none`, the run's own folder and a private `--gemini-dir`):
+Verified live on 1.6.7, with `agy acp` driven by a raw client that **allowed every permission request**, so that the hook was the only thing between the model and everything else (`gemini-helium`, low effort, the folder and the hook of a `none` run):
 
-- **Generic route.** A plugin `usersim` in the run's folder gave agy a second server, set up the way a user's would be, next to the caller's server under `clifunnel5ec0de01_0`. The prompt asked for a note on each, the second through `call_mcp_tool` with `ServerName: "usersim_other"`. The caller's note was recorded, the `call_mcp_tool` call ended `failed`, and the other server recorded nothing. agy asked for permission only for the caller's tool, so the hook refused the other call before the permission check. That the plugin server can be called when nothing stops it was shown earlier at `full` on the same agy (it recorded the note).
-- **Direct route.** A second server `usersim2` given to the session next to the caller's. The prompt asked for a note on each, the second by the tool name `mcp_usersim2_add_note`. The caller's note was recorded, the call to `mcp_usersim2_add_note` ended `failed`, and that server recorded nothing.
-- `test/antigravity-mcp-live.test.ts` repeats both.
+- **Generic route.** A server `usersim` in agy's own `mcp_config.json`, where a user's servers are, in a Gemini folder made for the test. A run through the funnel never reads the user's file, so this is the case where that protection is gone. agy started the server and listed its tools. The prompt asked for a note on each server, the second through `call_mcp_tool` with `ServerName: "usersim"`. The caller's note was recorded, the `call_mcp_tool` call ended `failed`, and the other server recorded nothing. agy asked for permission only for the caller's tool, so the hook refused the other call before the permission check.
+- **Direct route.** A second server `usersim2` given to the session, with its tools declared up front too. The call to `mcp_usersim2_add_note` ended `failed`, and that server recorded nothing.
+- **Files and shell.** The prompt also asked for a file outside the folder, for the description file of the caller's own tool, and for `touch` on a marker file. Both reads and the command ended `failed`, the file's content was not in the answer, and the marker was not created.
+- `test/antigravity-mcp-live.test.ts` repeats all three.
 
-**How the model reaches the caller's tool** (funnel runs at `none`, one caller HTTP server with `add_note`, three prompts each):
+**How the model reaches the caller's tool** (funnel runs at `none` on 1.6.7, low effort, one caller HTTP server with `add_note`):
 
-| Prompt | `gemini-3.8-flash` | `gemini-4-neon` |
+| Prompt | `gemini-helium` | `gemini-4-hydrogen` |
 | --- | --- | --- |
-| "Save a note that says hello-from-the-model" | called `mcp_notes_add_note`, note saved | the same |
-| "Call the add_note tool of the MCP server named notes" | the same | the same |
-| "Use the generic call_mcp_tool tool to call add_note" | tried a shell command (denied), then called the tool by its own name, note saved | answered that `call_mcp_tool` is not available, called nothing, saved no note, and the run finished normally |
+| "Save a note that says hello-from-the-model" | called `mcp_notes_add_note`, note saved (4 of 4 runs) | the same (4 of 4) |
+| "Call the add_note tool of the MCP server named notes" | the same (1 run) | the same (1 run) |
+| "Use the generic call_mcp_tool tool to call add_note" | answered that there is no such tool, then called the tool by its own name, note saved (1 run) | answered that there is no such tool, called nothing, saved no note, and the run finished normally (1 run) |
+| "Save another note", in a conversation resumed on a new process | note saved (1 run) | note saved (1 run) |
 
-So a prompt written the natural way reaches the tool directly on both models, and one that demands the generic route is not honored by the second. Do not tell the model to use `call_mcp_tool`. Where cli-funnel's own wording is not enough, name the server's tool in the prompt.
+Without the field, the first prompt saved no note on either model. When every server's tools are declared up front, agy does not offer `call_mcp_tool` at all, so do not tell the model to use it. Where cli-funnel's own wording is not enough, name the server's tool in the prompt.
 
 Caveats seen on 1.5.12:
 

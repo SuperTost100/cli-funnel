@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Antigravity can call your MCP servers' tools at access `none` again.** Since agy 1.5.26 the model looked a tool up with `read_file` and called it with `call_mcp_tool`, and the hook that keeps every other tool off refused both. cli-funnel now asks agy to declare the run's own tools up front, so the model calls them by name and the hook stays as strict as it was. Checked on agy 1.6.7. See [MCP servers](docs/providers/antigravity.md#mcp-servers).
+
 ## 1.3.0
 
 Claude's model list now comes from Claude Code, so a new Claude model shows up when the CLI is updated and no longer needs a cli-funnel release.

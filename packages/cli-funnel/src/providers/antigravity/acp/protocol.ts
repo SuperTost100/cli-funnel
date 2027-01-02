@@ -55,9 +55,20 @@ export function agentFacts(result: Json | undefined): AgentFacts {
   };
 }
 
-/** `_meta` for `session/new` and `session/resume`. The system prompt is not kept between processes, so every activation sends it. */
-export function sessionMeta(system: string | undefined, facts: AgentFacts): Json | undefined {
-  return system !== undefined && facts.systemPrompt ? { antigravity: { systemPrompt: { append: system } } } : undefined;
+/**
+ * `_meta` for `session/new` and `session/resume`. Nothing in it is kept between processes, so every activation sends it.
+ *
+ * `eager` names the servers whose tools agy must declare to the model up front, as `mcp_<server>_<tool>`. Since 1.5.26 agy
+ * loads a client's servers lazily unless they are named here: the model reads a tool's description from a file with
+ * `read_file` and calls it with `call_mcp_tool`, and the hook at `none` refuses both. Older builds ignore the field. It
+ * takes a list of names, and 1.6.7 ignores `true`.
+ */
+export function sessionMeta(system: string | undefined, facts: AgentFacts, eager: readonly string[] = []): Json | undefined {
+  const antigravity = {
+    ...(system !== undefined && facts.systemPrompt ? { systemPrompt: { append: system } } : {}),
+    ...(eager.length ? { eagerMcpServers: [...eager] } : {}),
+  };
+  return Object.keys(antigravity).length ? { antigravity } : undefined;
 }
 
 export interface ConfigOption {
